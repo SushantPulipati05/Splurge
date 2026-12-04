@@ -68,7 +68,7 @@ class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val container = context.container
-        if (!container.prefs.onboarded) return
+        if (!container.prefs.onboarded || !container.prefs.smsEnabled) return
         val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         val bySender = messages.filterNotNull().groupBy { it.originatingAddress ?: "" }
         val result = goAsync()
@@ -117,7 +117,10 @@ class Notifier(private val context: Context) {
         NotificationManagerCompat.from(context).notify(id, builder.build())
     }
 
+    private val prefs = dev.sushnt.splurge.Prefs(context)
+
     fun newTransaction(t: TransactionEntity) {
+        if (!prefs.notifyNewTransactions) return
         post(
             (t.id % Int.MAX_VALUE).toInt(),
             NotificationCompat.Builder(context, CH_TXN)
@@ -142,6 +145,7 @@ class Notifier(private val context: Context) {
     }
 
     fun budgetAlert(spentPaise: Long, budgetPaise: Long) {
+        if (!prefs.notifyBudget) return
         val pct = (spentPaise * 100 / budgetPaise.coerceAtLeast(1)).toInt()
         post(
             900001,

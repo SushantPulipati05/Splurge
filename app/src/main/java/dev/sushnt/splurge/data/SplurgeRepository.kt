@@ -15,7 +15,12 @@ sealed interface IngestResult {
     data object Skipped : IngestResult
 }
 
-class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: Notifier) {
+class SplurgeRepository(
+    private val db: SplurgeDatabase,
+    private val notifier: Notifier,
+    /** False for accounts the user keeps out of the budget (Profile › Accounts). */
+    private val countsInBudget: (account: String?) -> Boolean = { true },
+) {
     private val dao = db.dao()
 
     val snapshot: Flow<Snapshot> = combine(
@@ -232,7 +237,7 @@ class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: N
                     reference = ref,
                     rawSms = body,
                     smsSender = sender,
-                    countInBudget = r.type == TxnType.DEBIT,
+                    countInBudget = r.type == TxnType.DEBIT && countsInBudget(r.account),
                     needsReview = live && r.type == TxnType.DEBIT,
                 )
                 val id = dao.insertTransaction(txn)
@@ -301,6 +306,17 @@ class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: N
             UpiNotificationParser.Result.NotAPayment -> IngestResult.Skipped
         }
     }
+
+    /** Keeps an account's spending in or out of the budget, past and future. */
+    suspend fun setAccountCounted(account: String, counted: Boolean) {
+        dao.setAccountCounted(account, counted)
+    }
+
+    suspend fun setBudgetAlert(on: Boolean) {
+        dao.getBudget()?.let { dao.upsertBudget(it.copy(alertAt80 = on)) }
+    }
+
+    suspend fun allTransactions() = dao.allTransactions()
 
     suspend fun getPending(id: Long) = dao.getPending(id)
     suspend fun dismissPending(id: Long) = dao.dismissPending(id)

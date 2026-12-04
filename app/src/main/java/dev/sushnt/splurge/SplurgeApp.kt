@@ -32,7 +32,7 @@ class AppContainer(context: Context) {
     private val db = Room.databaseBuilder(context, SplurgeDatabase::class.java, "splurge.db")
         .addMigrations(MIGRATION_1_2)
         .build()
-    val repo = SplurgeRepository(db, notifier)
+    val repo = SplurgeRepository(db, notifier) { account -> account == null || account !in prefs.excludedAccounts }
     val smsImporter = SmsImporter(context, repo)
     val auth = AuthRepository(context.applicationContext)
 }
@@ -49,4 +49,37 @@ class Prefs(context: Context) {
     var smsImported: Boolean
         get() = sp.getBoolean("sms_imported", false)
         set(value) = sp.edit().putBoolean("sms_imported", value).apply()
+
+    /** Read bank SMS as they arrive. */
+    var smsEnabled: Boolean
+        get() = sp.getBoolean("sms_enabled", true)
+        set(value) = sp.edit().putBoolean("sms_enabled", value).apply()
+
+    var notifyNewTransactions: Boolean
+        get() = sp.getBoolean("notify_new_txn", true)
+        set(value) = sp.edit().putBoolean("notify_new_txn", value).apply()
+
+    var notifyBudget: Boolean
+        get() = sp.getBoolean("notify_budget", true)
+        set(value) = sp.edit().putBoolean("notify_budget", value).apply()
+
+    /** Show ₹ •••• on Home until tapped. */
+    var hideAmounts: Boolean
+        get() = sp.getBoolean("hide_amounts", false)
+        set(value) = sp.edit().putBoolean("hide_amounts", value).apply()
+
+    /** Your UPI ID, added to reminders as a pay link. */
+    var upiId: String
+        get() = sp.getString("upi_id", "") ?: ""
+        set(value) = sp.edit().putString("upi_id", value.trim()).apply()
+
+    /** EQUAL, EXACT or PERCENT: how new splits start. */
+    var defaultSplit: String
+        get() = sp.getString("default_split", "EQUAL") ?: "EQUAL"
+        set(value) = sp.edit().putString("default_split", value).apply()
+
+    /** Accounts (like "••4821") whose spending is kept out of the budget. */
+    var excludedAccounts: Set<String>
+        get() = sp.getStringSet("excluded_accounts", emptySet())?.toSet() ?: emptySet()
+        set(value) = sp.edit().putStringSet("excluded_accounts", value).apply()
 }

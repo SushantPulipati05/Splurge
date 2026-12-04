@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.sushnt.splurge.AppContainer
 import dev.sushnt.splurge.data.SplurgeRepository
 import dev.sushnt.splurge.data.Snapshot
+import dev.sushnt.splurge.ui.screens.AccountsScreen
 import dev.sushnt.splurge.ui.screens.BudgetScreen
 import dev.sushnt.splurge.ui.screens.EditTransactionScreen
 import dev.sushnt.splurge.ui.screens.ExpenseEditorScreen
@@ -77,6 +78,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class SplitDoneRoute(val txnId: Long)
 @Serializable data class EditTxnRoute(val id: Long)
 @Serializable data object BudgetRoute
+@Serializable data object AccountsRoute
 @Serializable data class ReviewRoute(val pendingId: Long)
 
 /** Something a notification asked us to open. */
@@ -263,6 +265,7 @@ fun SplurgeNavHost(vm: MainViewModel, authVm: AuthViewModel) {
             EditTransactionScreen(vm, nav, it.toRoute<EditTxnRoute>().id)
         }
         composable<BudgetRoute> { BudgetScreen(vm, nav) }
+        composable<AccountsRoute> { AccountsScreen(vm, nav) }
         composable<ReviewRoute> { ReviewSmsScreen(vm, nav, it.toRoute<ReviewRoute>().pendingId) }
     }
 }

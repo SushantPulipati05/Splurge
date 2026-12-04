@@ -100,7 +100,11 @@ private fun Long.orNullIfYou(): Long? = if (this == YOU) null else this
 enum class SplitMode(val label: String) { EQUAL("Equally"), EXACT("Exact"), PERCENT("Percent") }
 
 /** Holds the Add expense / Split expense form. Survives rotation and the people picker. */
-class ExpenseEditorViewModel(private val repo: SplurgeRepository, val existingId: Long?) : ViewModel() {
+class ExpenseEditorViewModel(
+    private val repo: SplurgeRepository,
+    val existingId: Long?,
+    defaultMode: SplitMode = SplitMode.EQUAL,
+) : ViewModel() {
     var existing by mutableStateOf<TransactionEntity?>(null)
         private set
     var loaded by mutableStateOf(existingId == null)
@@ -115,7 +119,7 @@ class ExpenseEditorViewModel(private val repo: SplurgeRepository, val existingId
     var paidBy by mutableStateOf<Long?>(null)
         private set
     val people = mutableStateListOf(YOU)
-    var mode by mutableStateOf(SplitMode.EQUAL)
+    var mode by mutableStateOf(defaultMode)
         private set
     val exact = mutableStateMapOf<Long, String>()
     val percent = mutableStateMapOf<Long, String>()
@@ -300,7 +304,7 @@ class ExpenseEditorViewModel(private val repo: SplurgeRepository, val existingId
 fun ExpenseEditorScreen(vm: MainViewModel, nav: NavHostController, existingTxnId: Long?) {
     val ed: ExpenseEditorViewModel = viewModel(
         key = "editor-$existingTxnId",
-        factory = viewModelFactory { initializer { ExpenseEditorViewModel(vm.repo, existingTxnId) } },
+        factory = viewModelFactory { initializer { ExpenseEditorViewModel(vm.repo, existingTxnId, SplitMode.entries.firstOrNull { it.name == vm.container.prefs.defaultSplit } ?: SplitMode.EQUAL) } },
     )
     val snap by vm.snapshot.collectAsStateWithLifecycle()
     val s = snap ?: Snapshot.Empty

@@ -1,5 +1,9 @@
 package dev.sushnt.splurge.ui.screens
 
+import androidx.compose.material.icons.outlined.Person
+import dev.sushnt.splurge.ui.AccountsRoute
+import dev.sushnt.splurge.ui.WelcomeRoute
+import dev.sushnt.splurge.container
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -169,11 +173,18 @@ fun HomeScreen(vm: MainViewModel, nav: NavHostController) {
                         onPerson = { nav.navigate(PersonRoute(it)) },
                         onSettle = { settleFor = it },
                     )
-                    else -> TransactionsTab(
+                    2 -> TransactionsTab(
                         s = s,
                         onAdd = { nav.navigate(AddExpenseRoute) },
                         onTxn = { nav.navigate(TxnRoute(it)) },
                         onReview = { nav.navigate(ReviewRoute(it)) },
+                    )
+                    else -> ProfileTab(
+                        vm = vm,
+                        s = s,
+                        onBudget = { nav.navigate(BudgetRoute) },
+                        onAccounts = { nav.navigate(AccountsRoute) },
+                        onSignedOut = { nav.navigate(WelcomeRoute) { popUpTo(nav.graph.id) { inclusive = true } } },
                     )
                 }
             }
@@ -213,6 +224,7 @@ private val tabs = listOf(
     TabItem("Overview", Icons.Outlined.DonutLarge),
     TabItem("IOUs", Icons.Outlined.Group),
     TabItem("Transactions", Icons.AutoMirrored.Outlined.ReceiptLong),
+    TabItem("Profile", Icons.Outlined.Person),
 )
 
 @Composable
@@ -361,7 +373,16 @@ private fun OverviewTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Spent this month", style = T.BodyMedium, color = G.TextSecondary)
-                HeroAmount(spent)
+                // Profile › Hide amounts on Home: show ₹ •••• until tapped.
+                val hidden = remember { context.container.prefs.hideAmounts }
+                var revealed by remember { mutableStateOf(false) }
+                AnimatedContent(hidden && !revealed, label = "hideAmount") { masked ->
+                    if (masked) {
+                        Text("₹ ••••", style = T.Hero, color = G.Text, modifier = Modifier.bounceClick { revealed = true })
+                    } else {
+                        HeroAmount(spent, modifier = if (hidden) Modifier.bounceClick { revealed = false } else Modifier)
+                    }
+                }
                 Column(
                     Modifier.width(208.dp).padding(top = 23.dp).bounceClick(pressedScale = 0.97f, onClick = onBudget),
                     horizontalAlignment = Alignment.CenterHorizontally,

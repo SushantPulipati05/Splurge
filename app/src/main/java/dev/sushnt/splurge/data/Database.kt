@@ -35,6 +35,12 @@ interface SplurgeDao {
     @Query("SELECT * FROM transactions WHERE amountPaise = :amount AND type = :type AND timestamp BETWEEN :startMs AND :endMs LIMIT 1")
     suspend fun findSimilar(amount: Long, type: String, startMs: Long, endMs: Long): TransactionEntity?
 
+    @Query("UPDATE transactions SET countInBudget = :counted WHERE account = :account AND type = 'DEBIT' AND isTransfer = 0")
+    suspend fun setAccountCounted(account: String, counted: Boolean)
+
+    @Query("SELECT * FROM transactions ORDER BY timestamp DESC")
+    suspend fun allTransactions(): List<TransactionEntity>
+
     /** A bank SMS for this payment that no app notification has been matched to yet. */
     @Query("SELECT * FROM transactions WHERE source = 'SMS' AND notificationApp IS NULL AND amountPaise = :amount AND type = :type AND timestamp BETWEEN :startMs AND :endMs ORDER BY ABS(timestamp - :atMs) LIMIT 1")
     suspend fun findSmsToMerge(amount: Long, type: String, startMs: Long, endMs: Long, atMs: Long): TransactionEntity?

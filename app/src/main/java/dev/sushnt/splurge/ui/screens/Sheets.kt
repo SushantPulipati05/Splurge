@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import dev.sushnt.splurge.container
 import dev.sushnt.splurge.data.Category
 import dev.sushnt.splurge.data.ContactsReader
 import dev.sushnt.splurge.data.Money
@@ -206,7 +207,15 @@ private enum class SendVia(val label: String, val icon: ImageVector) {
     COPY("Copy text", Icons.Outlined.ContentCopy),
 }
 
-fun reminderMessage(s: Snapshot, personId: Long, breakdown: Boolean): String {
+fun reminderMessage(s: Snapshot, personId: Long, breakdown: Boolean, upiId: String = ""): String {
+    val base = reminderText(s, personId, breakdown)
+    val owed = s.balanceOf(personId)
+    if (upiId.isBlank() || owed <= 0 || base.isEmpty()) return base
+    val amount = Money.toInput(owed)
+    return "$base\n\nPay here: upi://pay?pa=${android.net.Uri.encode(upiId)}&am=$amount&cu=INR"
+}
+
+private fun reminderText(s: Snapshot, personId: Long, breakdown: Boolean): String {
     val p = s.peopleById[personId] ?: return ""
     val first = p.name.substringBefore(' ')
     val owed = s.balanceOf(personId)
@@ -230,7 +239,8 @@ fun RemindSheet(s: Snapshot, personId: Long, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var breakdown by remember { mutableStateOf(true) }
-    var message by remember { mutableStateOf(reminderMessage(s, personId, true)) }
+    val upiId = remember { context.container.prefs.upiId }
+    var message by remember { mutableStateOf(reminderMessage(s, personId, true, upiId)) }
     var via by remember { mutableStateOf(if (person.phone != null) SendVia.SMS else SendVia.SHARE) }
 
     GSheet(onDismiss) { dismiss ->
@@ -259,7 +269,7 @@ fun RemindSheet(s: Snapshot, personId: Long, onDismiss: () -> Unit) {
                     Text("Include breakdown", style = T.Row, color = G.Text)
                     Text("List each shared expense", style = T.Caption, color = G.TextSecondary)
                 }
-                GSwitch(breakdown) { breakdown = it; message = reminderMessage(s, personId, it) }
+                GSwitch(breakdown) { breakdown = it; message = reminderMessage(s, personId, it, upiId) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel("Send with")
