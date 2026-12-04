@@ -1,70 +1,97 @@
 # Splurge
 
-A personal budgeting app for Android: tracks spending from bank SMS, splits expenses with friends, and keeps a monthly budget. Built with Kotlin and Jetpack Compose.
+**Spend freely. Know exactly where it went.**
 
-## Run it
+Splurge is a money app for Android that keeps track of your spending for you. It reads the payment messages your bank and UPI apps already send, splits bills with friends, and tells you how much of your monthly budget is left. No typing in every chai and auto ride.
 
-1. Open this folder in Android Studio (Ladybug or newer) and let Gradle sync.
-2. Run the `app` configuration on a phone or emulator (Android 8.0+).
-3. On first launch, pick **Explore with sample data** to see every screen filled in, or **Allow SMS access** to import your real bank messages from the last 90 days.
+---
 
-Run the SMS parser tests with `./gradlew test` (or right-click `SmsParserTest` > Run).
+## What it does
 
-## What's inside
+**Tracks your spending on its own**
+Every time you pay, your bank sends an SMS and your UPI app shows a notification. Splurge reads them and adds the payment to your list, with the amount, who you paid and a category like Food or Transport. If the same payment shows up in both places, it's only counted once.
 
-```
-app/src/main/java/dev/sushnt/splurge/
-  SplurgeApp.kt          App start-up and the AppContainer that builds everything
-  MainActivity.kt       Edge-to-edge window, opens screens from notifications
-  data/
-    Entities.kt         Room tables: transactions, people, shares, settlements, budget, limits, pending SMS, learned SMS formats
-    Database.kt         DAO and database
-    SplurgeRepository.kt Every write the app makes (add, split, settle, budget, SMS import)
-    Ledger.kt           Pure maths: balances, your share, spent this month, over-limit, history
-    Money.kt            Paise <-> ₹ formatting with Indian digit grouping (₹1,86,000.00)
-    Contacts.kt         Reads phone contacts for the people picker
-    SampleData.kt       Demo data
-  sms/
-    SmsParser.kt        Reads Indian bank and UPI SMS; learns new formats from reviewed messages
-    SmsAndroid.kt       Inbox import, live SMS receiver, notifications
-  ui/
-    AppNav.kt           Routes and screen transitions
-    components/         Animated building blocks: press-scale, counting amounts, sliding segmented control, switch, tick, chips, sheets
-    screens/            Overview, IOUs, Transactions, transaction detail, person ledger, add/split expense, people picker,
-                        who paid, settle up, remind, split saved, budget, edit transaction, review SMS, onboarding
-```
+**Splits bills with friends**
+Had dinner with three friends? Add the bill, pick who was there, and split it equally, by exact amounts or by percentage. A friend paid instead of you? Just pick them under "Who paid?" and Splurge works out who owes who.
 
-## How the money works
+**Keeps track of who owes you**
+The IOUs tab shows what each friend owes you and what you owe them. When someone pays you back, tap "Settle up". If they forget, send a friendly reminder. If you've added your UPI ID, the reminder includes a link they can tap to pay you straight away.
 
-- Money is stored as whole paise in a `Long`, never `Float` or `Double`.
-- A transaction with no rows in `shares` is not split. A split has one row per person, including you (`personId = null`).
-- Balances are never stored. They are calculated from shares and settlements every time, so they can't drift.
-- Equal splits hand leftover paise to friends first, so the shares always add up exactly.
+**Helps you stick to a budget**
+Set a monthly budget, and limits for things like eating out if you want. The Home screen shows what you've spent and what's left. Splurge warns you when you reach 80%, and the Home screen turns coral if you go over.
 
-## Animations
+---
 
-- Every button and row shrinks slightly on press and springs back, with a light haptic tick.
-- Amounts count up when a screen opens and tick to new values when they change.
-- The floating tab bar, segmented controls and switches slide with springs.
-- Lists fade and slide in, staggered, and animate when items are added, removed or filtered.
-- Screens slide in from the right; forms slide up from the bottom like iOS modals.
-- Saving a split draws a tick; tapping a disabled Save button shakes it.
+## Getting started
 
-## Things to know
+1. **Create your account.** Sign up with Google, or with your email and phone number. You'll get a code by SMS to confirm your number.
+2. **Let Splurge read your bank SMS.** It looks back over the last 90 days, so your history fills in straight away.
+3. **Turn on UPI notifications.** On the Home screen, tap **Allow** on "Catch payments that get no SMS", then switch Splurge on. Some banks don't send an SMS for small UPI payments, so this makes sure those get counted too.
+4. **Take the tour.** A quick 30-second walkthrough shows you around. You can watch it again any time from **Profile › Replay app tour**.
 
-- **SMS on the Play Store:** Google only allows `READ_SMS` for apps that qualify for its SMS permission policy. Installing the app yourself from Android Studio works without that review.
-- **Frosted tab bar:** the tab bar is a solid translucent pill. For a true blur of the content behind it, add the Haze library and wrap the tab bar with it.
-- **New bank formats:** when a message lands in "Review message", fixing it once teaches the app that bank's format. Add real examples to `SmsParserTest` as you find them.
-- **Font:** Geist and Geist Mono (SIL Open Font License, see `GEIST_FONT_LICENSE.txt`) are bundled in `res/font`.
+Just want to look around first? Pick **Explore with sample data** during setup to see the app filled with example friends and expenses.
 
-## Sign-in (Firebase)
+---
 
-Accounts use Firebase Authentication: Google, email and password, and phone numbers by SMS code.
-Only who you are (name, email, phone) goes to Firebase. Transactions, friends and budgets stay on the phone.
+## Everyday use
 
-- `app/google-services.json` comes from the Firebase console (project settings, Android app `dev.sushnt.splurge`).
-- Add both the SHA-1 and SHA-256 of your signing key in Firebase, or Google and phone sign-in fail.
-- Real SMS codes need billing (Blaze plan) on the Firebase project. Without it, use test numbers
-  from Authentication > Sign-in method > Phone > Phone numbers for testing.
-- The round "G" on the Google button is a placeholder. Swap in the official logo from Google's
-  sign-in branding guidelines before publishing.
+| You want to… | Do this |
+|---|---|
+| Add cash or something Splurge missed | Tap **+** on the Home screen |
+| Split a payment Splurge already added | Open the payment and split it from there |
+| See who owes you | Open the **IOUs** tab |
+| Mark a friend as paid back | Tap their name, then **Settle up** |
+| Remind a friend | Tap their name, then **Remind** |
+| Change your budget | Tap the budget bar on Home |
+| Check a payment Splurge wasn't sure about | Tap the "New payment" banner on Home |
+
+---
+
+## Your Profile tab
+
+Everything you can change lives here:
+
+- **Tracking:** turn bank SMS reading on or off, and check UPI notifications are on.
+- **Accounts and payment sources:** see the bank accounts Splurge found. Switch one off to keep its spending out of your budget, for example a savings account.
+- **Budget:** monthly budget, category limits, which day your month starts, and the 80% warning.
+- **Friends and splitting:** add your UPI ID for one-tap payment links, and choose how new splits start.
+- **Notifications:** choose which alerts you get.
+- **Privacy:** hide the amount on your Home screen until you tap it.
+- **Your data:** export all your transactions as a spreadsheet file.
+
+---
+
+## Your privacy
+
+- **Your money stays on your phone.** Transactions, friends, splits and budgets are stored only on your device. They aren't uploaded anywhere.
+- **Your account is the only thing online.** Your name, email and phone number are used to sign you in, and nothing else.
+- **Splurge only reads payment messages.** It looks for messages from banks and the UPI apps it supports. It ignores everything else, including OTPs.
+- **Signing out doesn't delete anything.** Your data is still there when you sign back in.
+
+---
+
+## Questions
+
+**A payment didn't show up. Why?**
+Your bank may not have sent an SMS, which some banks skip for small UPI payments. Make sure UPI notifications are turned on in **Profile › Tracking**. For anything that still slips through, tap **+** to add it.
+
+**Which UPI apps does it work with?**
+Google Pay, PhonePe, Paytm, BHIM, CRED, MobiKwik and Navi. You can see when each was last used in **Profile › Accounts and payment sources**.
+
+**Splurge got a category wrong.**
+Open the payment and change it.
+
+**I can't switch on notification access.**
+On newer Android phones, open Splurge's **App info**, tap **⋮** (top right) and choose **Allow restricted settings**. Then try again.
+
+**Can I get my data out?**
+Yes. Go to **Profile › Export transactions** to get a spreadsheet file you can open in Excel or Google Sheets.
+
+**Is it on the Play Store?**
+Not yet. For now it's installed directly from Android Studio onto your phone.
+
+---
+
+## For developers
+
+Splurge is built with Kotlin and Jetpack Compose. Open this folder in Android Studio and run the `app` configuration on a phone running Android 8.0 or later. Sign-in uses Firebase, so you'll need your own `app/google-services.json` from the Firebase console. The fonts are Geist and Geist Mono, under the SIL Open Font License (see `GEIST_FONT_LICENSE.txt`).
