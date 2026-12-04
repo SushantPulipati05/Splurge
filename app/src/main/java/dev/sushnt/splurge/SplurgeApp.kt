@@ -50,6 +50,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("sms_imported", false)
         set(value) = sp.edit().putBoolean("sms_imported", value).apply()
 
+    /** The first-run tour has been shown (or skipped). */
+    var tourSeen: Boolean
+        get() = sp.getBoolean("tour_seen", false)
+        set(value) = sp.edit().putBoolean("tour_seen", value).apply()
+
     /** Read bank SMS as they arrive. */
     var smsEnabled: Boolean
         get() = sp.getBoolean("sms_enabled", true)

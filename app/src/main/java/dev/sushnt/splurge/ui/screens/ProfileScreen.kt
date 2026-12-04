@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -110,7 +111,7 @@ private enum class ProfileSheet { UpiId, Split, SignOut }
 // =================================================================== Profile tab
 
 @Composable
-fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts: () -> Unit, onSignedOut: () -> Unit) {
+fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts: () -> Unit, onSignedOut: () -> Unit, onTour: () -> Unit) {
     val context = LocalContext.current
     val prefs = vm.container.prefs
     val scope = rememberCoroutineScope()
@@ -218,6 +219,7 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
                         }
                     },
                 )
+                SettingRow(Icons.Outlined.Explore, "Replay app tour", sub = "A 30-second look around Splurge", onClick = onTour)
                 SettingRow(Icons.Outlined.Info, "Version", value = appVersion(context))
             }
         }

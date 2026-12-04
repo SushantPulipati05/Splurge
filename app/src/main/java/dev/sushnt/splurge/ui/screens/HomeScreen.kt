@@ -1,5 +1,12 @@
 package dev.sushnt.splurge.ui.screens
 
+import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.delay
+import dev.sushnt.splurge.ui.components.AppTour
+import dev.sushnt.splurge.ui.components.LocalTour
+import dev.sushnt.splurge.ui.components.TourController
+import dev.sushnt.splurge.ui.components.TourOverlay
+import dev.sushnt.splurge.ui.components.tourTarget
 import androidx.compose.material.icons.outlined.Person
 import dev.sushnt.splurge.ui.AccountsRoute
 import dev.sushnt.splurge.ui.WelcomeRoute
@@ -135,6 +142,18 @@ fun HomeScreen(vm: MainViewModel, nav: NavHostController) {
     var detectedId by remember { mutableStateOf<Long?>(null) }
 
     val s = snap
+    val prefs = vm.container.prefs
+    val tour = remember { TourController() }
+    // First time on Home after setting up: start the tour once the screen has settled.
+    LaunchedEffect(s != null) {
+        if (s != null && !prefs.tourSeen) {
+            delay(700)
+            tour.start()
+        }
+    }
+    // Each tour stop shows the tab it talks about.
+    LaunchedEffect(tour.index) { if (tour.active) tab = AppTour[tour.index].tab }
+
     // A notification asked to open a transaction: show the "New from SMS" sheet, or its detail.
     LaunchedEffect(vm.openRequest, s) {
         val req = vm.openRequest
@@ -145,6 +164,7 @@ fun HomeScreen(vm: MainViewModel, nav: NavHostController) {
         }
     }
 
+    CompositionLocalProvider(LocalTour provides tour) {
     Box(Modifier.fillMaxSize().background(G.Ground)) {
         if (s != null) {
             AnimatedContent(
@@ -185,6 +205,7 @@ fun HomeScreen(vm: MainViewModel, nav: NavHostController) {
                         onBudget = { nav.navigate(BudgetRoute) },
                         onAccounts = { nav.navigate(AccountsRoute) },
                         onSignedOut = { nav.navigate(WelcomeRoute) { popUpTo(nav.graph.id) { inclusive = true } } },
+                        onTour = { tour.start() },
                     )
                 }
             }
@@ -199,6 +220,15 @@ fun HomeScreen(vm: MainViewModel, nav: NavHostController) {
             onSelect = { tab = it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp),
         )
+        TourOverlay(
+            tour = tour,
+            firstName = vm.container.auth.user?.displayName?.substringBefore(' ')?.takeIf { it.isNotBlank() },
+            onFinished = {
+                prefs.tourSeen = true
+                tab = 0
+            },
+        )
+    }
     }
 
     if (s != null) {
@@ -252,7 +282,7 @@ fun FloatingTabBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = 
                     val color by animateColorAsState(if (active) G.Accent else G.TextSecondary, label = "tabColor")
                     val scale by animateFloatAsState(if (active) 1.08f else 1f, spring(dampingRatio = 0.4f, stiffness = 500f), label = "tabScale")
                     Column(
-                        Modifier.weight(1f).fillMaxHeight().bounceClick(pressedScale = 0.9f, haptic = false) {
+                        Modifier.weight(1f).fillMaxHeight().tourTarget("tab_$i").bounceClick(pressedScale = 0.9f, haptic = false) {
                             if (!active) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelect(i)
@@ -284,14 +314,16 @@ private fun listPadding() = PaddingValues(
 )
 
 @Composable
-private fun TabHeader(title: String, big: Boolean, onAdd: () -> Unit) {
+private fun TabHeader(title: String, big: Boolean, onAdd: () -> Unit, addTourKey: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, style = if (big) T.Heading else HeaderLabel, color = if (big) G.Text else G.TextSecondary)
-        IconCircleButton(Icons.Outlined.Add, "Add expense", onAdd, accent = true)
+        Box(if (addTourKey != null) Modifier.tourTarget(addTourKey) else Modifier) {
+            IconCircleButton(Icons.Outlined.Add, "Add expense", onAdd, accent = true)
+        }
     }
 }
 
@@ -363,12 +395,12 @@ private fun OverviewTab(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         item(key = "header") {
             Box(Modifier.appear(0, "header", seen)) {
-                TabHeader(Dates.monthLabel(), big = false, onAdd = onAdd)
+                TabHeader(Dates.monthLabel(), big = false, onAdd = onAdd, addTourKey = "add")
             }
         }
         item(key = "hero") {
             Column(
-                Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 28.dp).appear(1, "hero", seen),
+                Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 28.dp).appear(1, "hero", seen).tourTarget("hero"),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -465,7 +497,7 @@ private fun OverviewTab(
         }
         if (review.isNotEmpty() || s.pending.isNotEmpty() || !notifAccess) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
         item(key = "cards") {
-            Row(Modifier.fillMaxWidth().padding(bottom = 28.dp).appear(4, "cards", seen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(bottom = 28.dp).fillMaxWidth().tourTarget("balances").appear(4, "cards", seen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BalanceCard("Owed to you", s.owedToYou, true, "${s.owedCount} ${if (s.owedCount == 1) "person" else "people"}", Icons.Outlined.ArrowDownward, Modifier.weight(1f)) { onIous(0) }
                 BalanceCard("You owe", s.youOwe, false, "${s.oweCount} ${if (s.oweCount == 1) "person" else "people"}", Icons.Outlined.ArrowUpward, Modifier.weight(1f)) { onIous(1) }
             }
