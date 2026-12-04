@@ -1,0 +1,163 @@
+package dev.sushnt.splurge.sms
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Telephony
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import dev.sushnt.splurge.MainActivity
+import dev.sushnt.splurge.R
+import dev.sushnt.splurge.container
+import dev.sushnt.splurge.data.SplurgeRepository
+import dev.sushnt.splurge.data.IngestResult
+import dev.sushnt.splurge.data.Money
+import dev.sushnt.splurge.data.TransactionEntity
+import dev.sushnt.splurge.data.TxnType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Reads the SMS inbox once, the first time access is allowed. */
+class SmsImporter(private val context: Context, private val repo: SplurgeRepository) {
+
+    fun hasPermission() =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+
+    /** Returns how many transactions were added. [onProgress] gets 0f..1f. */
+    suspend fun importRecent(days: Int = 90, onProgress: (Float) -> Unit = {}): Int = withContext(Dispatchers.IO) {
+        if (!hasPermission()) return@withContext 0
+        val since = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000
+        val rows = ArrayList<Triple<String, String, Long>>()
+        context.contentResolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI,
+            arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+            "${Telephony.Sms.DATE} >= ?",
+            arrayOf(since.toString()),
+            "${Telephony.Sms.DATE} ASC",
+        )?.use { c ->
+            val a = c.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+            val b = c.getColumnIndexOrThrow(Telephony.Sms.BODY)
+            val d = c.getColumnIndexOrThrow(Telephony.Sms.DATE)
+            while (c.moveToNext()) {
+                val sender = c.getString(a) ?: continue
+                val body = c.getString(b) ?: continue
+                rows += Triple(sender, body, c.getLong(d))
+            }
+        }
+        var added = 0
+        rows.forEachIndexed { i, (sender, body, date) ->
+            if (repo.ingestSms(sender, body, date, live = false) is IngestResult.Inserted) added++
+            if (i % 20 == 0) onProgress(i / rows.size.coerceAtLeast(1).toFloat())
+        }
+        onProgress(1f)
+        added
+    }
+}
+
+/** Catches bank SMS the moment they arrive. */
+class SmsReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+        val container = context.container
+        if (!container.prefs.onboarded) return
+        val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
+        val bySender = messages.filterNotNull().groupBy { it.originatingAddress ?: "" }
+        val result = goAsync()
+        container.appScope.launch {
+            try {
+                for ((sender, parts) in bySender) {
+                    if (sender.isBlank()) continue
+                    val body = parts.joinToString("") { it.messageBody ?: "" }
+                    val time = parts.first().timestampMillis
+                    when (val r = container.repo.ingestSms(sender, body, time, live = true)) {
+                        is IngestResult.Inserted -> if (r.transaction.type == TxnType.DEBIT) container.notifier.newTransaction(r.transaction)
+                        is IngestResult.NeedsReview -> container.notifier.reviewNeeded(r.pendingId)
+                        IngestResult.Skipped -> Unit
+                    }
+                }
+            } finally {
+                result.finish()
+            }
+        }
+    }
+}
+
+class Notifier(private val context: Context) {
+
+    fun createChannels() {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_TXN, "New transactions", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    private fun canPost(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun open(extraKey: String?, id: Long, requestCode: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (extraKey != null) putExtra(extraKey, id)
+        }
+        return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun post(id: Int, builder: NotificationCompat.Builder) {
+        if (!canPost()) return
+        NotificationManagerCompat.from(context).notify(id, builder.build())
+    }
+
+    fun newTransaction(t: TransactionEntity) {
+        post(
+            (t.id % Int.MAX_VALUE).toInt(),
+            NotificationCompat.Builder(context, CH_TXN)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("${Money.format(t.amountPaise)} at ${t.merchant}")
+                .setContentText("Tap to check the category or split it")
+                .setAutoCancel(true)
+                .setContentIntent(open(EXTRA_TXN, t.id, (t.id % 100000).toInt())),
+        )
+    }
+
+    fun reviewNeeded(pendingId: Long) {
+        post(
+            200000 + (pendingId % 100000).toInt(),
+            NotificationCompat.Builder(context, CH_TXN)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("A bank message needs a look")
+                .setContentText("We couldn't read it. Check our guess in a few seconds.")
+                .setAutoCancel(true)
+                .setContentIntent(open(EXTRA_PENDING, pendingId, 200000 + (pendingId % 100000).toInt())),
+        )
+    }
+
+    fun budgetAlert(spentPaise: Long, budgetPaise: Long) {
+        val pct = (spentPaise * 100 / budgetPaise.coerceAtLeast(1)).toInt()
+        post(
+            900001,
+            NotificationCompat.Builder(context, CH_BUDGET)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("You've used $pct% of your budget")
+                .setContentText("${Money.format(spentPaise)} of ${Money.format(budgetPaise)} spent this month")
+                .setAutoCancel(true)
+                .setContentIntent(open(null, 0, 900001)),
+        )
+    }
+
+    companion object {
+        const val CH_TXN = "transactions"
+        const val CH_BUDGET = "budget"
+        const val EXTRA_TXN = "open_transaction"
+        const val EXTRA_PENDING = "open_pending_sms"
+    }
+}

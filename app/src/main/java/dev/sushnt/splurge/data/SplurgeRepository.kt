@@ -1,0 +1,286 @@
+package dev.sushnt.splurge.data
+
+import androidx.room.withTransaction
+import dev.sushnt.splurge.sms.Notifier
+import dev.sushnt.splurge.sms.ParseResult
+import dev.sushnt.splurge.sms.SmsParser
+import dev.sushnt.splurge.sms.SmsTemplates
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+
+sealed interface IngestResult {
+    data class Inserted(val transaction: TransactionEntity) : IngestResult
+    data class NeedsReview(val pendingId: Long) : IngestResult
+    data object Skipped : IngestResult
+}
+
+class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: Notifier) {
+    private val dao = db.dao()
+
+    val snapshot: Flow<Snapshot> = combine(
+        dao.observeTransactions(),
+        dao.observePeople(),
+        dao.observeShares(),
+        dao.observeSettlements(),
+        dao.observeBudget(),
+    ) { txns, people, shares, settlements, budget ->
+        Snapshot(txns, people, shares, settlements, budget, emptyMap(), emptyList())
+    }.combine(dao.observeLimits()) { snap, limits ->
+        snap.copy(limits = limits.mapNotNull { l ->
+            Category.entries.firstOrNull { it.name == l.category }?.let { it to l.limitPaise }
+        }.toMap())
+    }.combine(dao.observePending()) { snap, pending -> snap.copy(pending = pending) }
+
+    // ---------- Expenses ----------
+
+    /**
+     * Saves a new expense. [shares] maps participant (null = you) to paise; pass null
+     * or a single participant for a plain, unsplit expense.
+     */
+    suspend fun addExpense(
+        amountPaise: Long,
+        merchant: String,
+        category: Category,
+        timestamp: Long,
+        paidByPersonId: Long?,
+        shares: Map<Long?, Long>?,
+        note: String = "",
+    ): Long {
+        val id = db.withTransaction {
+            val txnId = dao.insertTransaction(
+                TransactionEntity(
+                    amountPaise = amountPaise,
+                    merchant = merchant.ifBlank { category.label },
+                    category = category,
+                    type = TxnType.DEBIT,
+                    timestamp = timestamp,
+                    source = TxnSource.MANUAL,
+                    note = note,
+                    paidByPersonId = paidByPersonId,
+                )
+            )
+            if (shares != null && shares.size > 1) {
+                dao.insertShares(shares.map { (p, a) -> ShareEntity(transactionId = txnId, personId = p, amountPaise = a) })
+            }
+            txnId
+        }
+        checkBudgetAlert()
+        return id
+    }
+
+    /** Replaces the split on a transaction. null or a single participant removes the split. */
+    suspend fun saveSplit(txnId: Long, shares: Map<Long?, Long>?) {
+        db.withTransaction {
+            dao.deleteSharesFor(txnId)
+            if (shares != null && shares.size > 1) {
+                dao.insertShares(shares.map { (p, a) -> ShareEntity(transactionId = txnId, personId = p, amountPaise = a) })
+            }
+            dao.getTransaction(txnId)?.let { if (it.needsReview) dao.updateTransaction(it.copy(needsReview = false)) }
+        }
+    }
+
+    suspend fun updateTransaction(updated: TransactionEntity) {
+        db.withTransaction {
+            val old = dao.getTransaction(updated.id) ?: return@withTransaction
+            dao.updateTransaction(updated.copy(needsReview = false))
+            if (old.amountPaise != updated.amountPaise) {
+                // Keep the split adding up: re-split equally between the same people.
+                val existing = dao.sharesFor(updated.id)
+                if (existing.size > 1) {
+                    val people = existing.map { it.personId }
+                    val fresh = splitEqually(updated.amountPaise, people)
+                    dao.deleteSharesFor(updated.id)
+                    dao.insertShares(fresh.map { (p, a) -> ShareEntity(transactionId = updated.id, personId = p, amountPaise = a) })
+                }
+            }
+        }
+        checkBudgetAlert()
+    }
+
+    suspend fun deleteTransaction(id: Long) {
+        db.withTransaction {
+            dao.deleteSharesFor(id)
+            dao.deleteTransaction(id)
+        }
+    }
+
+    suspend fun getTransaction(id: Long) = dao.getTransaction(id)
+    suspend fun sharesFor(id: Long) = dao.sharesFor(id)
+
+    suspend fun markReviewed(id: Long, category: Category) {
+        val t = dao.getTransaction(id) ?: return
+        dao.updateTransaction(t.copy(needsReview = false, category = category))
+    }
+
+    /** "Not a purchase? Ignore it": keep the record but stop counting it as spending. */
+    suspend fun ignoreTransaction(id: Long) {
+        val t = dao.getTransaction(id) ?: return
+        dao.updateTransaction(t.copy(needsReview = false, isTransfer = true, countInBudget = false))
+    }
+
+    // ---------- People ----------
+
+    /** Adds a person, or returns the existing one with the same phone number or name. */
+    suspend fun addPerson(name: String, phone: String? = null): Long {
+        val cleanPhone = phone?.filter { it.isDigit() }?.takeLast(10)?.ifEmpty { null }
+        val existing = dao.getPeople().firstOrNull { p ->
+            (cleanPhone != null && p.phone == cleanPhone) || p.name.equals(name.trim(), ignoreCase = true)
+        }
+        return existing?.id ?: dao.insertPerson(PersonEntity(name = name.trim(), phone = cleanPhone))
+    }
+
+    suspend fun recordSettlement(personId: Long, amountPaise: Long, direction: SettleDirection, method: PayMethod, note: String) {
+        dao.insertSettlement(
+            SettlementEntity(
+                personId = personId,
+                amountPaise = amountPaise,
+                direction = direction,
+                method = method,
+                timestamp = System.currentTimeMillis(),
+                note = note.trim(),
+            )
+        )
+    }
+
+    // ---------- Budget ----------
+
+    suspend fun saveBudget(monthlyPaise: Long, alertAt80: Boolean, resetDay: Int, limits: Map<Category, Long>) {
+        db.withTransaction {
+            val old = dao.getBudget()
+            dao.upsertBudget(
+                BudgetEntity(
+                    monthlyPaise = monthlyPaise,
+                    alertAt80 = alertAt80,
+                    resetDay = resetDay,
+                    lastAlertPeriod = old?.lastAlertPeriod ?: -1,
+                )
+            )
+            dao.clearLimits()
+            dao.insertLimits(limits.filterValues { it > 0 }.map { (c, v) -> CategoryLimitEntity(c.name, v) })
+        }
+        checkBudgetAlert()
+    }
+
+    private suspend fun checkBudgetAlert() {
+        val budget = dao.getBudget() ?: return
+        if (!budget.alertAt80 || budget.monthlyPaise <= 0) return
+        val period = currentPeriod(budget.resetDay)
+        if (budget.lastAlertPeriod == period.key) return
+        val snap = Snapshot(
+            transactions = dbTransactionsInPeriod(period),
+            people = emptyList(),
+            shares = dao.getAllShares(),
+            settlements = emptyList(),
+            budget = budget,
+            limits = emptyMap(),
+            pending = emptyList(),
+        )
+        val spent = snap.spentThisPeriod
+        if (spent * 100 >= budget.monthlyPaise * 80) {
+            dao.upsertBudget(budget.copy(lastAlertPeriod = period.key))
+            notifier.budgetAlert(spent, budget.monthlyPaise)
+        }
+    }
+
+    private suspend fun dbTransactionsInPeriod(period: Period): List<TransactionEntity> =
+        dao.transactionsBetween(period.start, period.endExclusive)
+
+    // ---------- SMS ----------
+
+    /**
+     * Reads one SMS. Bank messages become transactions; bank-looking messages we cannot
+     * read go to the review queue; everything else is skipped.
+     * [live] is true for messages arriving now (they get the "New from SMS" prompt).
+     */
+    suspend fun ingestSms(sender: String, body: String, timestamp: Long, live: Boolean): IngestResult {
+        val templates = dao.getTemplates()
+        return when (val r = SmsParser.parse(sender, body, templates)) {
+            is ParseResult.Parsed -> {
+                val ref = r.reference
+                if (ref != null && dao.findByReference(ref) != null) return IngestResult.Skipped
+                val twoMin = 2 * 60 * 1000L
+                if (dao.findSimilar(r.amountPaise, r.type.name, timestamp - twoMin, timestamp + twoMin) != null) {
+                    return IngestResult.Skipped
+                }
+                val txn = TransactionEntity(
+                    amountPaise = r.amountPaise,
+                    merchant = r.merchant,
+                    category = r.category,
+                    type = r.type,
+                    timestamp = timestamp,
+                    source = TxnSource.SMS,
+                    account = r.account,
+                    reference = ref,
+                    rawSms = body,
+                    smsSender = sender,
+                    countInBudget = r.type == TxnType.DEBIT,
+                    needsReview = live && r.type == TxnType.DEBIT,
+                )
+                val id = dao.insertTransaction(txn)
+                if (r.type == TxnType.DEBIT) checkBudgetAlert()
+                IngestResult.Inserted(txn.copy(id = id))
+            }
+            is ParseResult.Unreadable -> {
+                if (dao.countPending(body, timestamp) > 0) return IngestResult.Skipped
+                val id = dao.insertPending(
+                    PendingSmsEntity(
+                        sender = sender,
+                        body = body,
+                        receivedAt = timestamp,
+                        guessAmountPaise = r.guessAmountPaise,
+                        guessMerchant = r.guessMerchant,
+                    )
+                )
+                IngestResult.NeedsReview(id)
+            }
+            ParseResult.Ignored -> IngestResult.Skipped
+        }
+    }
+
+    suspend fun getPending(id: Long) = dao.getPending(id)
+    suspend fun dismissPending(id: Long) = dao.dismissPending(id)
+
+    /** Saves a reviewed SMS as a transaction and, if asked, learns the bank's format. */
+    suspend fun resolvePending(
+        pendingId: Long,
+        type: TxnType,
+        amountPaise: Long,
+        merchant: String,
+        category: Category,
+        learn: Boolean,
+        amountTextInSms: String?,
+        merchantTextInSms: String?,
+    ) {
+        val p = dao.getPending(pendingId) ?: return
+        db.withTransaction {
+            dao.insertTransaction(
+                TransactionEntity(
+                    amountPaise = amountPaise,
+                    merchant = merchant.ifBlank { category.label },
+                    category = category,
+                    type = type,
+                    timestamp = p.receivedAt,
+                    source = TxnSource.SMS,
+                    rawSms = p.body,
+                    smsSender = p.sender,
+                    countInBudget = type == TxnType.DEBIT,
+                )
+            )
+            dao.dismissPending(pendingId)
+            if (learn && amountTextInSms != null) {
+                SmsTemplates.learn(p.body, amountTextInSms, merchantTextInSms)?.let { pattern ->
+                    dao.insertTemplate(
+                        SmsTemplateEntity(sender = SmsParser.normalizeSender(p.sender), pattern = pattern, type = type, category = category)
+                    )
+                }
+            }
+        }
+        if (type == TxnType.DEBIT) checkBudgetAlert()
+    }
+
+    // ---------- Sample data ----------
+
+    suspend fun hasData() = dao.countTransactions() > 0
+
+    suspend fun seedSampleData() = SampleData.seed(db, dao)
+}

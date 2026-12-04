@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1045564528991",
+    "project_id": "splurge-64f37",
+    "storage_bucket": "splurge-64f37.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1045564528991:android:4b2fa06076ede664e47eea",
+        "android_client_info": {
+          "package_name": "dev.sushnt.splurge"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1045564528991-muu9j9t25pi7f3nas3pehkcr8j5homes.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "dev.sushnt.splurge",
+            "certificate_hash": "3cf1f04d872a20df59dac23045192752218d881d"
+          }
+        },
+        {
+          "client_id": "1045564528991-o0cdruk2kj0ivlqjpogen4b7g3ca9moh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnuLnHdVggp6F9H333pW62CiHgaFTQ6O8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1045564528991-o0cdruk2kj0ivlqjpogen4b7g3ca9moh.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

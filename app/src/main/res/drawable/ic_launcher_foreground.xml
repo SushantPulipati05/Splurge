@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A shopping bag with a sparkle, drawn inside the 72dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Handle -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#AEC6FF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M46,48v-4a8,8 0,0 1,16 0v4" />
+    <!-- Bag -->
+    <path
+        android:fillColor="#AEC6FF"
+        android:pathData="M38,47h32a2,2 0,0 1,2 2.1l-1.6,22.5a4,4 0,0 1,-4 3.7H41.6a4,4 0,0 1,-4 -3.7L36,49.1A2,2 0,0 1,38 47z" />
+    <!-- Sparkle -->
+    <path
+        android:fillColor="#6EE7B7"
+        android:pathData="M71,30l1.8,4.9 4.9,1.8 -4.9,1.8 -1.8,4.9 -1.8,-4.9 -4.9,-1.8 4.9,-1.8z" />
+</vector>
