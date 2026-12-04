@@ -1,5 +1,9 @@
 package dev.sushnt.splurge.ui.screens
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.sushnt.splurge.sms.UpiNotificationListener
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -335,6 +339,10 @@ private fun OverviewTab(
     onReview: (Long) -> Unit,
 ) {
     val seen = remember { mutableSetOf<Any>() }
+    val context = LocalContext.current
+    // Checked again every time you come back to the app, e.g. from the settings screen.
+    var notifAccess by remember { mutableStateOf(UpiNotificationListener.isEnabled(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifAccess = UpiNotificationListener.isEnabled(context) }
     val budget = s.budget?.monthlyPaise ?: 0L
     val spent = s.spentThisPeriod
     val over = budget in 1 until spent
@@ -398,7 +406,7 @@ private fun OverviewTab(
             item(key = "new") {
                 Box(Modifier.padding(bottom = 12.dp).animateItem().appear(3, "new", seen)) {
                     Banner(
-                        text = if (review.size == 1) "New from SMS: ${review[0].merchant}" else "${review.size} new from SMS",
+                        text = if (review.size == 1) "New payment: ${review[0].merchant}" else "${review.size} new payments",
                         sub = if (review.size == 1) Money.format(review[0].amountPaise) + " · check the category or split it" else "Check the categories or split them",
                         action = "Review",
                         onClick = { onDetected(review[0].id) },
@@ -422,7 +430,19 @@ private fun OverviewTab(
                 }
             }
         }
-        if (review.isNotEmpty() || s.pending.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+        if (!notifAccess) {
+            item(key = "notif") {
+                Box(Modifier.padding(bottom = 12.dp).animateItem().appear(3, "notif", seen)) {
+                    Banner(
+                        text = "Catch payments that get no SMS",
+                        sub = "Let Splurge read payment notifications from your UPI app",
+                        action = "Allow",
+                        onClick = { UpiNotificationListener.openSettings(context) },
+                    )
+                }
+            }
+        }
+        if (review.isNotEmpty() || s.pending.isNotEmpty() || !notifAccess) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
         item(key = "cards") {
             Row(Modifier.fillMaxWidth().padding(bottom = 28.dp).appear(4, "cards", seen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BalanceCard("Owed to you", s.owedToYou, true, "${s.owedCount} ${if (s.owedCount == 1) "person" else "people"}", Icons.Outlined.ArrowDownward, Modifier.weight(1f)) { onIous(0) }

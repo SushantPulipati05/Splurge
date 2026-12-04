@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +71,7 @@ import dev.sushnt.splurge.ui.components.AmountInput
 import dev.sushnt.splurge.ui.components.AnimatedMoney
 import dev.sushnt.splurge.ui.components.Avatar
 import dev.sushnt.splurge.ui.components.CategoryIcon
+import dev.sushnt.splurge.ui.components.Chip
 import dev.sushnt.splurge.ui.components.ContextHeader
 import dev.sushnt.splurge.ui.components.DetailRow
 import dev.sushnt.splurge.ui.components.IconCircleButton
@@ -116,6 +119,9 @@ class ExpenseEditorViewModel(private val repo: SplurgeRepository, val existingId
         private set
     val exact = mutableStateMapOf<Long, String>()
     val percent = mutableStateMapOf<Long, String>()
+
+    /** Who has had their percentage typed in, oldest first. Those are left alone when others give way. */
+    private val percentEdits = mutableListOf<Long>()
     var saving by mutableStateOf(false)
         private set
 
@@ -209,10 +215,57 @@ class ExpenseEditorViewModel(private val repo: SplurgeRepository, val existingId
     private fun resetValues() {
         exact.clear()
         percent.clear()
+        percentEdits.clear()
         val eq = splitEqually(total, people.map { it.orNullIfYou() })
         people.forEach { p -> exact[p] = Money.toInput(eq[p.orNullIfYou()] ?: 0L) }
         val eqPct = splitEqually(10_000L, people.map { it.orNullIfYou() })
         people.forEach { p -> percent[p] = Money.toInput(eqPct[p.orNullIfYou()] ?: 0L) }
+    }
+
+    /**
+     * Sets one person's percentage and moves the others so the total stays at 100%.
+     * People you haven't typed a number for give way first; if that's not enough room,
+     * everyone else shrinks in proportion. 50/50 → type 70 → the other becomes 30.
+     */
+    fun setPercent(id: Long, text: String) {
+        val typed = hundredths(text)
+        val value = typed.coerceIn(0L, 10_000L)
+        percent[id] = if (typed > 10_000L) "100" else text
+        percentEdits.remove(id)
+        percentEdits.add(id)
+
+        val others = people.filter { it != id }
+        if (others.isEmpty()) return
+        val room = 10_000L - value
+
+        // Give way: people not typed in yet; if everyone has been, the one typed longest ago.
+        var flexible = others.filter { it !in percentEdits }
+        if (flexible.isEmpty()) flexible = listOfNotNull(percentEdits.firstOrNull { it != id })
+        val fixedTotal = (others - flexible.toSet()).sumOf { hundredths(percent[it]) }
+        var available = room - fixedTotal
+        if (available < 0) {
+            // Not enough room even with them at zero: everyone else shrinks together.
+            flexible = others
+            available = room
+        }
+        spread(available, flexible).forEach { (p, v) -> percent[p] = Money.toInput(v) }
+    }
+
+    /** Shares [amount] between [who], keeping their current proportions (equal if they're all at zero). */
+    private fun spread(amount: Long, who: List<Long>): Map<Long, Long> {
+        if (who.isEmpty()) return emptyMap()
+        val current = who.associateWith { hundredths(percent[it]).coerceAtLeast(0L) }
+        val sum = current.values.sum()
+        if (sum == 0L) return splitEqually(amount, who.map { it.orNullIfYou() }).mapKeys { it.key ?: YOU }
+        val out = current.mapValues { (_, v) -> amount * v / sum }.toMutableMap()
+        var leftover = amount - out.values.sum()
+        // Hand out the rounding leftovers one hundredth at a time, biggest share first.
+        for (p in who.sortedByDescending { current[it] }) {
+            if (leftover == 0L) break
+            out[p] = out.getValue(p) + 1
+            leftover--
+        }
+        return out
     }
 
     fun splitRestEqually() {
@@ -234,7 +287,7 @@ class ExpenseEditorViewModel(private val repo: SplurgeRepository, val existingId
             val id = if (ex == null) {
                 repo.addExpense(total, description.trim(), category, timestamp, paidBy, map)
             } else {
-                repo.saveSplit(ex.id, map)
+                repo.saveSplit(ex.id, map, paidBy)
                 ex.id
             }
             onSaved(id)
@@ -302,7 +355,6 @@ fun ExpenseEditorScreen(vm: MainViewModel, nav: NavHostController, existingTxnId
                 item(key = "fields") {
                     Column(Modifier.padding(top = 28.dp).topHairline().appear(1)) {
                         InlineField("Description", ed.description, ed::onDescription, placeholder = "What was it for?")
-                        DetailRow("Paid by", ed.paidBy?.let { nameOf(it) } ?: "You", onClick = { showPayer = true })
                         DetailRow("Date", Dates.dayTime(ed.timestamp), onClick = { showDate = true })
                     }
                 }
@@ -335,8 +387,11 @@ fun ExpenseEditorScreen(vm: MainViewModel, nav: NavHostController, existingTxnId
                     }
                 }
             }
+            item(key = "payer") {
+                PayerPicker(ed, ::nameOf, onSomeoneElse = { showPayer = true }, modifier = Modifier.padding(top = 28.dp).appear(3))
+            }
             item(key = "split") {
-                Column(Modifier.padding(top = 28.dp).appear(3), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(top = 28.dp).appear(4), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         SectionLabel("Split with")
                         TextAction(if (ed.isSplit) "Edit people" else "Add people", { showPicker = true })
@@ -416,6 +471,35 @@ fun ExpenseEditorScreen(vm: MainViewModel, nav: NavHostController, existingTxnId
     }
 }
 
+/** "Who paid?": You, the people in the split, or anyone else from your friends. */
+@Composable
+private fun PayerPicker(ed: ExpenseEditorViewModel, nameOf: (Long) -> String, onSomeoneElse: () -> Unit, modifier: Modifier = Modifier) {
+    val payer = ed.paidBy
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel("Who paid?")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("You", payer == null, { ed.setPayer(null) })
+            ed.people.filter { it != YOU }.forEach { id ->
+                Chip(nameOf(id).substringBefore(' '), payer == id, { ed.setPayer(id) })
+            }
+            Chip("Someone else…", false, onSomeoneElse)
+        }
+        val first = payer?.let { nameOf(it).substringBefore(' ') }
+        val mine = ed.shares[YOU] ?: 0L
+        val hint = when {
+            payer == null && ed.isSplit -> "You paid. The others will owe you their share."
+            payer == null -> "You paid for this."
+            ed.total <= 0L -> "$first paid for this."
+            else -> "$first paid ${Money.format(ed.total)}. You'll owe $first ${Money.format(mine)}."
+        }
+        AnimatedContent(
+            targetState = hint,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
+            label = "payerHint",
+        ) { Text(it, style = T.Caption, color = if (payer == null) G.TextSecondary else G.Negative) }
+    }
+}
+
 @Composable
 private fun ParticipantRow(ed: ExpenseEditorViewModel, s: Snapshot, id: Long, name: String, divider: Boolean) {
     val share = ed.shares[id] ?: 0L
@@ -444,7 +528,7 @@ private fun ParticipantRow(ed: ExpenseEditorViewModel, s: Snapshot, id: Long, na
             SplitMode.EQUAL -> AnimatedMoney(share, T.Row, G.Text)
             SplitMode.EXACT -> SmallAmountField(ed.exact[id] ?: "", { ed.exact[id] = it })
             SplitMode.PERCENT -> Column(horizontalAlignment = Alignment.End) {
-                SmallAmountField(ed.percent[id] ?: "", { ed.percent[id] = it }, prefix = "", suffix = "%")
+                SmallAmountField(ed.percent[id] ?: "", { ed.setPercent(id, it) }, prefix = "", suffix = "%")
                 Text(Money.format(share), style = T.Caption, color = G.TextTertiary)
             }
         }

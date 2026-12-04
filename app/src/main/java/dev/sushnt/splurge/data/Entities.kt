@@ -24,7 +24,8 @@ enum class Category(val label: String) {
 }
 
 enum class TxnType { DEBIT, CREDIT }
-enum class TxnSource { MANUAL, SMS }
+/** NOTIFICATION: seen in a UPI app's notification (no bank SMS, or not yet). */
+enum class TxnSource { MANUAL, SMS, NOTIFICATION }
 enum class SettleDirection { THEY_PAID_ME, I_PAID_THEM }
 
 enum class PayMethod(val label: String) {
@@ -54,6 +55,8 @@ data class TransactionEntity(
     val isTransfer: Boolean = false,
     /** True for transactions that arrived by SMS and have not been looked at yet. */
     val needsReview: Boolean = false,
+    /** Package of the UPI app whose notification showed this payment, if any. */
+    val notificationApp: String? = null,
 )
 
 @Entity(tableName = "people")

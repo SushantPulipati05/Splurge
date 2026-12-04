@@ -5,6 +5,7 @@ import dev.sushnt.splurge.sms.Notifier
 import dev.sushnt.splurge.sms.ParseResult
 import dev.sushnt.splurge.sms.SmsParser
 import dev.sushnt.splurge.sms.SmsTemplates
+import dev.sushnt.splurge.sms.UpiNotificationParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 
@@ -69,13 +70,18 @@ class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: N
     }
 
     /** Replaces the split on a transaction. null or a single participant removes the split. */
-    suspend fun saveSplit(txnId: Long, shares: Map<Long?, Long>?) {
+    /** Saves who shares an expense and who paid for it. [paidByPersonId] null means you paid. */
+    suspend fun saveSplit(txnId: Long, shares: Map<Long?, Long>?, paidByPersonId: Long? = null) {
         db.withTransaction {
             dao.deleteSharesFor(txnId)
             if (shares != null && shares.size > 1) {
                 dao.insertShares(shares.map { (p, a) -> ShareEntity(transactionId = txnId, personId = p, amountPaise = a) })
             }
-            dao.getTransaction(txnId)?.let { if (it.needsReview) dao.updateTransaction(it.copy(needsReview = false)) }
+            dao.getTransaction(txnId)?.let {
+                if (it.needsReview || it.paidByPersonId != paidByPersonId) {
+                    dao.updateTransaction(it.copy(needsReview = false, paidByPersonId = paidByPersonId))
+                }
+            }
         }
     }
 
@@ -197,7 +203,20 @@ class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: N
         return when (val r = SmsParser.parse(sender, body, templates)) {
             is ParseResult.Parsed -> {
                 val ref = r.reference
-                if (ref != null && dao.findByReference(ref) != null) return IngestResult.Skipped
+                if (ref != null) {
+                    dao.findByReference(ref)?.let { same ->
+                        // Seen in a UPI app first: add the bank details to it instead of a second copy.
+                        if (same.source == TxnSource.NOTIFICATION && same.rawSms == null) {
+                            dao.updateTransaction(same.copy(account = r.account, rawSms = body, smsSender = sender))
+                        }
+                        return IngestResult.Skipped
+                    }
+                }
+                val window = 10 * 60 * 1000L
+                dao.findNotificationToMerge(r.amountPaise, r.type.name, timestamp - window, timestamp + window, timestamp)?.let { seen ->
+                    dao.updateTransaction(seen.copy(account = r.account, reference = ref ?: seen.reference, rawSms = body, smsSender = sender))
+                    return IngestResult.Skipped
+                }
                 val twoMin = 2 * 60 * 1000L
                 if (dao.findSimilar(r.amountPaise, r.type.name, timestamp - twoMin, timestamp + twoMin) != null) {
                     return IngestResult.Skipped
@@ -234,6 +253,52 @@ class SplurgeRepository(private val db: SplurgeDatabase, private val notifier: N
                 IngestResult.NeedsReview(id)
             }
             ParseResult.Ignored -> IngestResult.Skipped
+        }
+    }
+
+    /**
+     * A payment notification from a UPI app. Merges with the bank SMS for the same payment
+     * (same amount, within 10 minutes) so it's never counted twice.
+     */
+    suspend fun ingestNotification(pkg: String, appName: String, title: String, text: String, timestamp: Long): IngestResult {
+        return when (val r = UpiNotificationParser.parse(appName, title, text)) {
+            is UpiNotificationParser.Result.Payment -> {
+                val type = r.type.name
+                if (r.reference != null && dao.findByReference(r.reference) != null) return IngestResult.Skipped
+                if (dao.findFromApp(pkg, r.amountPaise, type, timestamp - 90_000L, timestamp + 90_000L) != null) return IngestResult.Skipped
+                val window = 10 * 60 * 1000L
+                dao.findSmsToMerge(r.amountPaise, type, timestamp - window, timestamp + window, timestamp)?.let { sms ->
+                    // The app usually knows the payee's name; the SMS often only has a UPI ID.
+                    val better = if ('@' in sms.merchant || sms.merchant.isBlank()) r.merchant else sms.merchant
+                    dao.updateTransaction(sms.copy(notificationApp = pkg, merchant = better))
+                    return IngestResult.Skipped
+                }
+                val txn = TransactionEntity(
+                    amountPaise = r.amountPaise,
+                    merchant = r.merchant,
+                    category = r.category,
+                    type = r.type,
+                    timestamp = timestamp,
+                    source = TxnSource.NOTIFICATION,
+                    reference = r.reference,
+                    countInBudget = r.type == TxnType.DEBIT,
+                    needsReview = r.type == TxnType.DEBIT,
+                    notificationApp = pkg,
+                )
+                val id = dao.insertTransaction(txn)
+                if (r.type == TxnType.DEBIT) checkBudgetAlert()
+                IngestResult.Inserted(txn.copy(id = id))
+            }
+            is UpiNotificationParser.Result.Unclear -> {
+                val body = listOf(title, text).filter { it.isNotBlank() }.joinToString(" · ")
+                if (dao.countPending(body, timestamp) > 0) return IngestResult.Skipped
+                IngestResult.NeedsReview(
+                    dao.insertPending(
+                        PendingSmsEntity(sender = appName, body = body, receivedAt = timestamp, guessAmountPaise = r.amountPaise, guessMerchant = r.merchant)
+                    )
+                )
+            }
+            UpiNotificationParser.Result.NotAPayment -> IngestResult.Skipped
         }
     }
 

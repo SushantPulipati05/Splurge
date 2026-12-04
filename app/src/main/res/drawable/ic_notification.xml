@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: the logo in white. Android tints it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round"
-        android:pathData="M9,9V7.5a3,3 0,0 1,6 0V9" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M6,9h12a1,1 0,0 1,1 1.07l-0.62,8.6A1.5,1.5 0,0 1,16.89 20H7.11a1.5,1.5 0,0 1,-1.49 -1.33L5,10.07A1,1 0,0 1,6 9z" />
+    <group android:translateX="2" android:translateY="2" android:scaleX="0.2" android:scaleY="0.2">
+        <!-- Top half of the S -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:pathData="M55.57,22.52A16,16 0,1 0,42.0,47.0" />
+        <!-- Bottom half, offset to show the split -->
+        <path
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:pathData="M58.0,53.0A16,16 0,1 1,44.43,77.48" />
+    </group>
 </vector>

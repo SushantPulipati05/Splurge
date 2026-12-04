@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import dev.sushnt.splurge.auth.AuthRepository
+import dev.sushnt.splurge.data.MIGRATION_1_2
 import dev.sushnt.splurge.data.SplurgeDatabase
 import dev.sushnt.splurge.data.SplurgeRepository
 import dev.sushnt.splurge.sms.Notifier
@@ -28,7 +29,9 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs = Prefs(context)
     val notifier = Notifier(context)
-    private val db = Room.databaseBuilder(context, SplurgeDatabase::class.java, "splurge.db").build()
+    private val db = Room.databaseBuilder(context, SplurgeDatabase::class.java, "splurge.db")
+        .addMigrations(MIGRATION_1_2)
+        .build()
     val repo = SplurgeRepository(db, notifier)
     val smsImporter = SmsImporter(context, repo)
     val auth = AuthRepository(context.applicationContext)

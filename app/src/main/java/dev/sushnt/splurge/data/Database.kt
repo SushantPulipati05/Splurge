@@ -7,6 +7,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -32,6 +34,18 @@ interface SplurgeDao {
 
     @Query("SELECT * FROM transactions WHERE amountPaise = :amount AND type = :type AND timestamp BETWEEN :startMs AND :endMs LIMIT 1")
     suspend fun findSimilar(amount: Long, type: String, startMs: Long, endMs: Long): TransactionEntity?
+
+    /** A bank SMS for this payment that no app notification has been matched to yet. */
+    @Query("SELECT * FROM transactions WHERE source = 'SMS' AND notificationApp IS NULL AND amountPaise = :amount AND type = :type AND timestamp BETWEEN :startMs AND :endMs ORDER BY ABS(timestamp - :atMs) LIMIT 1")
+    suspend fun findSmsToMerge(amount: Long, type: String, startMs: Long, endMs: Long, atMs: Long): TransactionEntity?
+
+    /** A payment seen only in an app notification, still waiting for its bank SMS. */
+    @Query("SELECT * FROM transactions WHERE source = 'NOTIFICATION' AND rawSms IS NULL AND amountPaise = :amount AND type = :type AND timestamp BETWEEN :startMs AND :endMs ORDER BY ABS(timestamp - :atMs) LIMIT 1")
+    suspend fun findNotificationToMerge(amount: Long, type: String, startMs: Long, endMs: Long, atMs: Long): TransactionEntity?
+
+    /** The same app already reported this amount moments ago (apps re-post notifications). */
+    @Query("SELECT * FROM transactions WHERE notificationApp = :pkg AND amountPaise = :amount AND type = :type AND timestamp BETWEEN :startMs AND :endMs LIMIT 1")
+    suspend fun findFromApp(pkg: String, amount: Long, type: String, startMs: Long, endMs: Long): TransactionEntity?
 
     @Query("SELECT * FROM transactions WHERE timestamp >= :startMs AND timestamp < :endMs")
     suspend fun transactionsBetween(startMs: Long, endMs: Long): List<TransactionEntity>
@@ -129,9 +143,16 @@ interface SplurgeDao {
         PendingSmsEntity::class,
         SmsTemplateEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class SplurgeDatabase : RoomDatabase() {
     abstract fun dao(): SplurgeDao
+}
+
+/** Version 2 remembers which UPI app's notification a payment came from. Existing data is kept. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN notificationApp TEXT")
+    }
 }
