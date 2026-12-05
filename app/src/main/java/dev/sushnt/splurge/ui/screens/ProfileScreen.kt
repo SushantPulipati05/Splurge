@@ -79,6 +79,9 @@ import dev.sushnt.splurge.sms.UpiNotificationParser
 import dev.sushnt.splurge.ui.Dates
 import dev.sushnt.splurge.ui.MainViewModel
 import dev.sushnt.splurge.ui.components.Avatar
+import dev.sushnt.splurge.ui.components.Glow
+import dev.sushnt.splurge.ui.components.glowCard
+import dev.sushnt.splurge.ui.components.pageGlow
 import dev.sushnt.splurge.ui.components.BackButton
 import dev.sushnt.splurge.ui.components.Banner
 import dev.sushnt.splurge.ui.components.CheckCircle
@@ -139,7 +142,7 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
     val splitLabel = SplitMode.entries.firstOrNull { it.name == split }?.label ?: "Equally"
 
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().pageGlow(Glow.Spend, x = 1f),
         contentPadding = PaddingValues(
             start = 16.dp, end = 16.dp,
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 12.dp,
@@ -266,7 +269,7 @@ private fun ProfileCard(vm: MainViewModel) {
     val viaGoogle = user?.providerData?.any { it.providerId == "google.com" } == true
     val phone = user?.phoneNumber?.takeIf { it.isNotBlank() }
     Column(
-        Modifier.fillMaxWidth().background(G.Card, GroupShape).border(1.dp, CardBorder, GroupShape).padding(20.dp),
+        Modifier.fillMaxWidth().glowCard(Glow.Spend, GroupShape, fromRight = true, alpha = 0.22f).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

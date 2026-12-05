@@ -63,6 +63,8 @@ import dev.sushnt.splurge.ui.PersonRoute
 import dev.sushnt.splurge.ui.SplitRoute
 import dev.sushnt.splurge.ui.TxnRoute
 import dev.sushnt.splurge.ui.components.AnimatedMoney
+import dev.sushnt.splurge.ui.components.Glow
+import dev.sushnt.splurge.ui.components.pageGlow
 import dev.sushnt.splurge.ui.components.Avatar
 import dev.sushnt.splurge.ui.components.BackButton
 import dev.sushnt.splurge.ui.components.CategoryIcon
@@ -108,7 +110,8 @@ fun TransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
     val payer = t.paidByPersonId?.let { s.peopleById[it] }
     val others = shares.filter { it.personId != null }
 
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding()) {
+    // Blue glow centred behind the amount (green for money in).
+    Column(Modifier.fillMaxSize().background(G.Ground).pageGlow(if (t.type == TxnType.CREDIT) Glow.Owed else Glow.Spend).statusBarsPadding()) {
         ContextHeader(
             "Transaction",
             leading = { BackButton { nav.goBack() } },

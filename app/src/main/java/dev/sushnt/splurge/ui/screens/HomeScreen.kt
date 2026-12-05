@@ -83,6 +83,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import dev.sushnt.splurge.ui.components.Glow
+import dev.sushnt.splurge.ui.components.glowCard
+import dev.sushnt.splurge.ui.components.pageGlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -398,7 +401,8 @@ private fun OverviewTab(
     val over = budget in 1 until spent
     val recent = s.transactions.take(6)
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+    // Blue glow from the top right; turns coral and moves to the centre when you go over budget.
+    LazyColumn(Modifier.fillMaxSize().pageGlow(if (over) Glow.Owe else Glow.Spend, x = if (over) 0.5f else 0.85f), contentPadding = listPadding()) {
         item(key = "header") {
             Box(Modifier.appear(0, "header", seen)) {
                 TabHeader(Dates.monthLabel(), big = false, onAdd = onAdd, addTourKey = "add")
@@ -566,7 +570,9 @@ private fun BalanceCard(
     modifier: Modifier, onClick: () -> Unit,
 ) {
     Column(
-        modifier.bounceClick(onClick = onClick).background(G.Card, RoundedCornerShape(16.dp)).padding(16.dp),
+        modifier.bounceClick(onClick = onClick)
+            .glowCard(if (paise == 0L) G.Outline else if (positive) Glow.Owed else Glow.Owe, RoundedCornerShape(20.dp), alpha = if (paise == 0L) 0.08f else 0.18f)
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -600,7 +606,8 @@ private fun IousTab(
     val owe = s.people.filter { s.balanceOf(it.id) < 0 }.sortedBy { s.balanceOf(it.id) }
     val allSquare = owed.isEmpty() && owe.isEmpty()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+    // Green glow when you're owed overall, coral when you owe.
+    LazyColumn(Modifier.fillMaxSize().pageGlow(if (net < 0) Glow.Owe else Glow.Owed, x = 0.15f), contentPadding = listPadding()) {
         item(key = "header") { Box(Modifier.appear(0, "header", seen)) { TabHeader("Shared balances", big = false, onAdd = onAdd) } }
         item(key = "hero") {
             Column(
