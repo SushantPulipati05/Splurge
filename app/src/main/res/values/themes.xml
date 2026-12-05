@@ -1,5 +1,6 @@
 <resources>
-    <style name="Theme.Splurge" parent="android:Theme.Material.NoActionBar">
+    <!-- AppCompat parent: the fingerprint dialog on Android 8 needs it. -->
+    <style name="Theme.Splurge" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

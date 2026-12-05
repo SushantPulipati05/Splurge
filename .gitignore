@@ -8,3 +8,7 @@
 /captures/
 .externalNativeBuild/
 .cxx/
+
+# Release signing key: never commit these
+*.jks
+keystore.properties

@@ -43,6 +43,7 @@ import dev.sushnt.splurge.ui.screens.HomeScreen
 import dev.sushnt.splurge.ui.screens.IntroScreen
 import dev.sushnt.splurge.ui.screens.LogInScreen
 import dev.sushnt.splurge.ui.screens.PhoneScreen
+import dev.sushnt.splurge.ui.screens.BackupCheckScreen
 import dev.sushnt.splurge.ui.screens.SignUpScreen
 import dev.sushnt.splurge.ui.screens.VerifyScreen
 import dev.sushnt.splurge.ui.screens.WelcomeScreen
@@ -69,6 +70,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object VerifyRoute
 
 // After sign-in
+@Serializable data object BackupCheckRoute
 @Serializable data object OnboardingRoute
 @Serializable data object HomeRoute
 @Serializable data class TxnRoute(val id: Long)
@@ -146,26 +148,32 @@ fun SplurgeNavHost(vm: MainViewModel, authVm: AuthViewModel) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Where the app opens: sign-in first, then the phone number, then SMS setup, then home.
+    val backup = vm.container.backup
+
+    // Where the app opens: sign-in first, then the backup check, then SMS setup, then home.
+    // (Phone verification was dropped: Firebase only sends real SMS codes on a paid plan.)
     val start: Any = remember {
         when {
             !auth.isSignedIn -> WelcomeRoute
-            !auth.hasPhone -> PhoneRoute(forLogin = false)
+            !backup.isOwner() -> BackupCheckRoute
             !prefs.onboarded -> OnboardingRoute
             else -> HomeRoute
         }
     }
 
-    /** Signed in with a verified number: clear the sign-in screens and go into the app. */
-    fun enterApp() {
+    /** Past the backup check: clear everything behind and go into the app. */
+    fun proceed() {
         if (prefs.onboarded) nav.navigate(HomeRoute) { popUpTo(nav.graph.id) { inclusive = true } }
         else nav.navigate(OnboardingRoute) { popUpTo(nav.graph.id) { inclusive = true } }
     }
 
-    /** After Google or email: Google doesn't give us a phone number, so ask for one if it's missing. */
-    fun afterSignIn() {
-        if (auth.hasPhone) enterApp() else nav.navigate(PhoneRoute(forLogin = false))
+    /** Just signed in: check this phone against the account's backup first (once per account). */
+    fun enterApp() {
+        if (backup.isOwner()) proceed()
+        else nav.navigate(BackupCheckRoute) { popUpTo(nav.graph.id) { inclusive = true } }
     }
+
+    fun afterSignIn() = enterApp()
 
     fun signOutToWelcome() {
         scope.launch {
@@ -181,7 +189,7 @@ fun SplurgeNavHost(vm: MainViewModel, authVm: AuthViewModel) {
             vm.openRequest = null
         }
         // Widget taps: only once signed in and set up, so a widget never skips sign-in.
-        val inApp = auth.isSignedIn && auth.hasPhone && prefs.onboarded
+        val inApp = auth.isSignedIn && backup.isOwner() && prefs.onboarded
         when (request) {
             is OpenRequest.Split -> { if (inApp) nav.navigate(SplitRoute(request.txnId)); vm.openRequest = null }
             OpenRequest.AddExpense -> { if (inApp) nav.navigate(AddExpenseRoute); vm.openRequest = null }
@@ -220,7 +228,6 @@ fun SplurgeNavHost(vm: MainViewModel, authVm: AuthViewModel) {
                 authVm,
                 onBack = { nav.goBack() },
                 onSignedIn = ::afterSignIn,
-                onUseCode = { nav.navigate(PhoneRoute(forLogin = true)) },
                 onCreateAccount = { nav.navigate(SignUpRoute) { popUpTo<LogInRoute> { inclusive = true } } },
             )
         }
@@ -240,6 +247,9 @@ fun SplurgeNavHost(vm: MainViewModel, authVm: AuthViewModel) {
         }
 
         // ------------------------------------------------ App
+        composable<BackupCheckRoute>(enterTransition = { fadeIn(tween(400)) }) {
+            BackupCheckScreen(vm, onDone = ::proceed)
+        }
         composable<OnboardingRoute>(
             exitTransition = { fadeOut(tween(400)) + scaleOut(tween(400), targetScale = 1.04f) },
         ) {

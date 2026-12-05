@@ -2,6 +2,9 @@ package dev.sushnt.splurge
 
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import dev.sushnt.splurge.sync.CloudBackup
 import kotlinx.coroutines.FlowPreview
 import dev.sushnt.splurge.widget.SplurgeWidgets
 import android.app.Application
@@ -31,6 +34,11 @@ class SplurgeApp : Application() {
         container.appScope.launch {
             container.repo.snapshot.debounce(1500).collect { SplurgeWidgets.updateAll(this@SplurgeApp) }
         }
+        // Cloud backup: a few seconds after the data settles, send a copy to your account.
+        // drop(1) skips the first value, which is just the data loading when the app opens.
+        container.appScope.launch {
+            container.repo.snapshot.distinctUntilChanged().drop(1).debounce(4000).collect { container.backup.onDataChanged() }
+        }
     }
 }
 
@@ -45,6 +53,7 @@ class AppContainer(context: Context) {
     val repo = SplurgeRepository(db, notifier, prefs) { account -> account == null || account !in prefs.excludedAccounts }
     val smsImporter = SmsImporter(context, repo)
     val auth = AuthRepository(context.applicationContext)
+    val backup = CloudBackup(context, db, prefs, auth)
 }
 
 val Context.container: AppContainer get() = (applicationContext as SplurgeApp).container
@@ -100,6 +109,31 @@ class Prefs(context: Context) {
     var hideAmounts: Boolean
         get() = sp.getBoolean("hide_amounts", false)
         set(value) = sp.edit().putBoolean("hide_amounts", value).apply()
+
+    // ---- Cloud backup
+    /** The account this phone's data belongs to. Uploads only happen while it matches the signed-in account. */
+    var backupOwner: String?
+        get() = sp.getString("backup_owner", null)
+        set(value) = sp.edit().putString("backup_owner", value).apply()
+
+    /** How many chunks the last upload used, so leftovers can be removed when the data shrinks. */
+    var backupChunks: Int
+        get() = sp.getInt("backup_chunks", 0)
+        set(value) = sp.edit().putInt("backup_chunks", value).apply()
+
+    var lastBackupAt: Long
+        get() = sp.getLong("last_backup_at", 0L)
+        set(value) = sp.edit().putLong("last_backup_at", value).apply()
+
+    /** A change hasn't reached the backup yet (e.g. made while offline). */
+    var backupDirty: Boolean
+        get() = sp.getBoolean("backup_dirty", false)
+        set(value) = sp.edit().putBoolean("backup_dirty", value).apply()
+
+    /** Ask for fingerprint or screen lock to open Splurge. */
+    var appLock: Boolean
+        get() = sp.getBoolean("app_lock", false)
+        set(value) = sp.edit().putBoolean("app_lock", value).apply()
 
     /** Your UPI ID, added to reminders as a pay link. */
     var upiId: String

@@ -142,6 +142,36 @@ interface SplurgeDao {
 
     @Insert
     suspend fun insertTemplate(t: SmsTemplateEntity): Long
+
+    // Cloud backup: read everything, and replace everything on restore
+    @Query("SELECT * FROM settlements")
+    suspend fun allSettlements(): List<SettlementEntity>
+
+    @Query("SELECT COUNT(*) FROM people")
+    suspend fun countPeople(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun restoreTransactions(rows: List<TransactionEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun restorePeople(rows: List<PersonEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun restoreShares(rows: List<ShareEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun restoreSettlements(rows: List<SettlementEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun restoreTemplates(rows: List<SmsTemplateEntity>)
+
+    @Query("DELETE FROM transactions") suspend fun clearTransactions()
+    @Query("DELETE FROM people") suspend fun clearPeople()
+    @Query("DELETE FROM shares") suspend fun clearShares()
+    @Query("DELETE FROM settlements") suspend fun clearSettlements()
+    @Query("DELETE FROM budget") suspend fun clearBudget()
+    @Query("DELETE FROM pending_sms") suspend fun clearPending()
+    @Query("DELETE FROM sms_templates") suspend fun clearTemplates()
 }
 
 @Database(

@@ -4,7 +4,19 @@ import kotlinx.coroutines.launch
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
+import dev.sushnt.splurge.security.AppLock
+import dev.sushnt.splurge.ui.screens.LockScreen
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,7 +30,13 @@ import dev.sushnt.splurge.ui.MainViewModel
 import dev.sushnt.splurge.ui.OpenRequest
 import dev.sushnt.splurge.ui.theme.SplurgeTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+
+    // App lock: locked on a fresh open, and again after more than AppLock.GRACE_MS away.
+    private var locked by mutableStateOf(false)
+    private var lockMessage by mutableStateOf<String?>(null)
+    private var promptOpen = false
+    private var leftAt = 0L
 
     private val vm: MainViewModel by viewModels {
         viewModelFactory { initializer { MainViewModel(container) } }
@@ -35,11 +53,55 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         handle(intent)
+        // Rotating the phone recreates the activity: don't lock again for that.
+        locked = container.prefs.appLock && savedInstanceState?.getBoolean(KEY_UNLOCKED) != true
         setContent {
             SplurgeTheme {
-                SplurgeNavHost(vm, authVm)
+                Box(Modifier.fillMaxSize()) {
+                    SplurgeNavHost(vm, authVm)
+                    AnimatedVisibility(locked, enter = fadeIn(), exit = fadeOut()) {
+                        LockScreen(lockMessage, onUnlock = ::askToUnlock)
+                    }
+                }
             }
         }
+    }
+
+    private fun askToUnlock() {
+        if (!locked || promptOpen) return
+        // Fingerprint or screen lock removed since the lock was turned on: don't trap the user.
+        if (AppLock.unavailableReason(this) != null) {
+            container.prefs.appLock = false
+            locked = false
+            return
+        }
+        promptOpen = true
+        lockMessage = null
+        AppLock.prompt(
+            this, title = "Unlock Splurge", subtitle = "Use your fingerprint",
+            onSuccess = { promptOpen = false; locked = false },
+            onError = { msg -> promptOpen = false; lockMessage = msg },
+        )
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) leftAt = SystemClock.elapsedRealtime()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val away = leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > AppLock.GRACE_MS
+        if (container.prefs.appLock && away && !locked) {
+            locked = true
+            lockMessage = null
+        }
+        leftAt = 0L
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_UNLOCKED, !locked)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,5 +134,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         container.appScope.launch { container.smsImporter.catchUp(container.prefs) }
+        container.appScope.launch { container.backup.uploadIfPending() }
+    }
+
+    private companion object {
+        const val KEY_UNLOCKED = "unlocked"
     }
 }

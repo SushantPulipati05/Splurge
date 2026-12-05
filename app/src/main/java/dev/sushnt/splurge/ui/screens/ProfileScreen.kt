@@ -39,6 +39,9 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -61,6 +64,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import dev.sushnt.splurge.security.AppLock
+import dev.sushnt.splurge.sync.CloudBackup
+import dev.sushnt.splurge.security.findFragmentActivity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -111,7 +118,7 @@ private val CardBorder = Color(0xFF23252D)
 private val RowLine = Color(0xFF26282F)
 private val GroupShape = RoundedCornerShape(20.dp)
 
-private enum class ProfileSheet { UpiId, Split, SignOut }
+private enum class ProfileSheet { UpiId, Split, SignOut, Backup }
 
 // =================================================================== Profile tab
 
@@ -132,6 +139,26 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
     var newTxn by remember { mutableStateOf(prefs.notifyNewTransactions) }
     var budgetNotif by remember { mutableStateOf(prefs.notifyBudget) }
     var hide by remember { mutableStateOf(prefs.hideAmounts) }
+    var lockOn by remember { mutableStateOf(prefs.appLock) }
+    val backup = vm.container.backup
+    val backupStatus by backup.status.collectAsStateWithLifecycle()
+    // Turning the lock on or off needs your fingerprint, so nobody else can switch it off.
+    fun setLock(on: Boolean) {
+        val activity = context.findFragmentActivity() ?: return
+        val why = AppLock.unavailableReason(context)
+        if (on && why != null) {
+            Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (why != null) { lockOn = false; prefs.appLock = false; return }
+        AppLock.prompt(
+            activity,
+            title = if (on) "Turn on app lock" else "Turn off app lock",
+            subtitle = "Confirm it's you",
+            onSuccess = { lockOn = on; prefs.appLock = on },
+            onError = { msg -> msg?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } },
+        )
+    }
     var upiId by remember { mutableStateOf(prefs.upiId) }
     var split by remember { mutableStateOf(prefs.defaultSplit) }
     var sheet by remember { mutableStateOf<ProfileSheet?>(null) }
@@ -213,8 +240,11 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
         }
 
         item(key = "privacy") {
-            Group("Privacy", modifier = Modifier.appear(6, "privacy", seen)) {
-                SettingRow(Icons.Outlined.VisibilityOff, "Hide amounts on Home", sub = "Tap the total to show it", first = true) {
+            Group("Privacy and security", modifier = Modifier.appear(6, "privacy", seen)) {
+                SettingRow(Icons.Outlined.Lock, "App lock", sub = "Fingerprint or screen lock to open Splurge", first = true) {
+                    GSwitch(lockOn) { setLock(it) }
+                }
+                SettingRow(Icons.Outlined.VisibilityOff, "Hide amounts on Home", sub = "Tap the total to show it") {
                     GSwitch(hide) { hide = it; prefs.hideAmounts = it }
                 }
             }
@@ -222,10 +252,17 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
 
         item(key = "data") {
             Group("Your data", modifier = Modifier.appear(7, "data", seen)) {
+                val backingUp = backupStatus != CloudBackup.Status.Off
+                SettingRow(
+                    if (backingUp) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff, "Cloud backup",
+                    sub = backupStatusLine(backupStatus),
+                    value = if (backingUp) "On" else "Off", first = true,
+                    onClick = { sheet = ProfileSheet.Backup },
+                )
                 SettingRow(
                     Icons.Outlined.FileDownload, "Export transactions",
                     sub = "A spreadsheet file you can save or send",
-                    value = if (exporting) "Preparing…" else "CSV", first = true,
+                    value = if (exporting) "Preparing…" else "CSV",
                     onClick = {
                         if (!exporting) scope.launch {
                             exporting = true
@@ -247,6 +284,15 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
     }
 
     when (sheet) {
+        ProfileSheet.Backup -> CloudBackupSheet(
+            status = backupStatus,
+            email = vm.container.auth.user?.email,
+            transactions = s.transactions.size,
+            friends = s.people.size,
+            splits = s.shares.map { it.transactionId }.distinct().size + s.settlements.size,
+            onBackUpNow = { vm.container.appScope.launch { backup.upload() } },
+            onDismiss = { sheet = null },
+        )
         ProfileSheet.UpiId -> UpiIdSheet(upiId, onSave = { upiId = it; prefs.upiId = it }, onDismiss = { sheet = null })
         ProfileSheet.Split -> SplitSheet(split, onPick = { split = it; prefs.defaultSplit = it }, onDismiss = { sheet = null })
         ProfileSheet.SignOut -> SignOutSheet(
@@ -286,7 +332,7 @@ private fun ProfileCard(vm: MainViewModel) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val how = if (viaGoogle) "Signed in with Google" else "Signed in with email"
-            Text(if (phone != null) "$how · Phone verified" else how, style = T.Caption, color = G.TextTertiary)
+            Text(how, style = T.Caption, color = G.TextTertiary)
         }
     }
 }

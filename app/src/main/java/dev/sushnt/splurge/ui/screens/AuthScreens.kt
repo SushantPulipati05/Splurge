@@ -623,13 +623,11 @@ fun SignUpScreen(
     var agreed by rememberSaveable { mutableStateOf(false) }
     var googleBusy by remember { mutableStateOf(false) }
 
-    val canSubmit = name.isNotBlank() && vm.phone.length == 10 && looksLikeEmail(email) && password.length >= 6 && agreed
+    val canSubmit = name.isNotBlank() && looksLikeEmail(email) && password.length >= 6 && agreed
 
     fun submit() {
         if (!canSubmit) return
-        vm.run({ signUpWithEmail(name, email, password) }) {
-            vm.sendCode(activity, onSent = onCodeSent, onVerified = onVerified)
-        }
+        vm.run({ signUpWithEmail(name, email, password) }) { onVerified() }
     }
 
     LaunchedEffect(Unit) { vm.clearMessages() }
@@ -653,7 +651,6 @@ fun SignUpScreen(
             Spacer(Modifier.height(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 AuthField("Full name", name, { name = it }, Modifier.appear(4), placeholder = "Aarav Shah", capitalization = KeyboardCapitalization.Words)
-                AuthField("Phone number", vm.phone, { vm.phone = digits(it, 10) }, Modifier.appear(5), placeholder = "98765 43210", keyboardType = KeyboardType.Phone, prefix = "+91")
                 AuthField("Email", email, { email = it.trim() }, Modifier.appear(6), placeholder = "you@example.com", keyboardType = KeyboardType.Email)
                 Column(Modifier.appear(7), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AuthField("Password", password, { password = it }, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, onDone = ::submit, password = true)
@@ -720,7 +717,6 @@ fun LogInScreen(
     vm: AuthViewModel,
     onBack: () -> Unit,
     onSignedIn: () -> Unit,
-    onUseCode: () -> Unit,
     onCreateAccount: () -> Unit,
 ) {
     val activity = LocalContext.current.findActivity()
@@ -772,7 +768,6 @@ fun LogInScreen(
             StatusLine(vm.error, vm.info)
             SubmitButton("Log in", busy = vm.busy && !googleBusy, enabled = canSubmit) { googleBusy = false; submit() }
             Spacer(Modifier.height(12.dp))
-            OutlineButton("Log in with a one-time code", onUseCode)
             Spacer(Modifier.height(16.dp))
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

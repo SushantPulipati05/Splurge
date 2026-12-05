@@ -3,6 +3,7 @@ package dev.sushnt.splurge.data
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
 enum class Category(val label: String) {
     DINING("Dining"),
@@ -35,6 +36,7 @@ enum class PayMethod(val label: String) {
 }
 
 /** All money is stored as whole paise in a Long. Never use Float or Double for money. */
+@Serializable
 @Entity(tableName = "transactions", indices = [Index("reference"), Index("timestamp")])
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -59,6 +61,7 @@ data class TransactionEntity(
     val notificationApp: String? = null,
 )
 
+@Serializable
 @Entity(tableName = "people")
 data class PersonEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -73,6 +76,7 @@ data class PersonEntity(
  * One row per participant of a split transaction. personId null is you.
  * A transaction with no shares is not split: the payer carries the whole amount.
  */
+@Serializable
 @Entity(tableName = "shares", indices = [Index("transactionId"), Index("personId")])
 data class ShareEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -81,6 +85,7 @@ data class ShareEntity(
     val amountPaise: Long,
 )
 
+@Serializable
 @Entity(tableName = "settlements", indices = [Index("personId")])
 data class SettlementEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -92,6 +97,7 @@ data class SettlementEntity(
     val note: String = "",
 )
 
+@Serializable
 @Entity(tableName = "budget")
 data class BudgetEntity(
     @PrimaryKey val id: Int = 1,
@@ -102,6 +108,7 @@ data class BudgetEntity(
     val lastAlertPeriod: Int = -1,
 )
 
+@Serializable
 @Entity(tableName = "category_limits")
 data class CategoryLimitEntity(
     /** Category.name, stored as text. */
@@ -110,6 +117,7 @@ data class CategoryLimitEntity(
 )
 
 /** A bank-looking SMS the parser could not read. Shown on the Review message screen. */
+@Serializable
 @Entity(tableName = "pending_sms")
 data class PendingSmsEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -122,6 +130,7 @@ data class PendingSmsEntity(
 )
 
 /** A format learned from a reviewed SMS. pattern uses the named groups amount and merchant. */
+@Serializable
 @Entity(tableName = "sms_templates", indices = [Index("sender")])
 data class SmsTemplateEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

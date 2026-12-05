@@ -9,4 +9,5 @@
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen"
     android:description="@string/widget_runway_desc"
+    android:previewImage="@drawable/widget_preview_runway"
     android:initialLayout="@layout/glance_default_loading_layout" />

@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "1045564528991-mp50d8lk19u3c8tc7jqmgk5if8b9boin.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "dev.sushnt.splurge",
+            "certificate_hash": "69227d1e8dff745188489e7f064b5bfe4f6b54ce"
+          }
+        },
+        {
           "client_id": "1045564528991-muu9j9t25pi7f3nas3pehkcr8j5homes.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
