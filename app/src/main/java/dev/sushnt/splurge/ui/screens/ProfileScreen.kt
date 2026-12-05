@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Explore
@@ -72,6 +73,7 @@ import dev.sushnt.splurge.data.Snapshot
 import dev.sushnt.splurge.data.TxnSource
 import dev.sushnt.splurge.data.TxnType
 import dev.sushnt.splurge.data.initialsOf
+import dev.sushnt.splurge.sms.BackgroundAccess
 import dev.sushnt.splurge.sms.UpiNotificationListener
 import dev.sushnt.splurge.sms.UpiNotificationParser
 import dev.sushnt.splurge.ui.Dates
@@ -119,7 +121,11 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
 
     var smsOn by remember { mutableStateOf(prefs.smsEnabled) }
     var notifAccess by remember { mutableStateOf(UpiNotificationListener.isEnabled(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifAccess = UpiNotificationListener.isEnabled(context) }
+    var bgAllowed by remember { mutableStateOf(BackgroundAccess.isAllowed(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notifAccess = UpiNotificationListener.isEnabled(context)
+        bgAllowed = BackgroundAccess.isAllowed(context)
+    }
     var newTxn by remember { mutableStateOf(prefs.notifyNewTransactions) }
     var budgetNotif by remember { mutableStateOf(prefs.notifyBudget) }
     var hide by remember { mutableStateOf(prefs.hideAmounts) }
@@ -156,6 +162,12 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
                     sub = if (notifAccess) "Catches payments that get no SMS" else "Off. Tap to allow notification access",
                     value = if (notifAccess) "On" else "Off",
                     onClick = { UpiNotificationListener.openSettings(context) },
+                )
+                SettingRow(
+                    Icons.Outlined.BatteryChargingFull, "Run in background",
+                    sub = if (bgAllowed) "Bank SMS are read the moment they arrive" else "Off. Some SMS are only picked up when you open Splurge",
+                    value = if (bgAllowed) "Allowed" else "Off",
+                    onClick = { BackgroundAccess.request(context) },
                 )
                 SettingRow(Icons.Outlined.AccountBalance, "Accounts and payment sources", value = if (accounts > 0) "$accounts" else null, onClick = onAccounts)
             }

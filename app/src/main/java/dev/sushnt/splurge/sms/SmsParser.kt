@@ -31,6 +31,10 @@ object SmsParser {
     private val amountRx = Regex("""(?i)(?:rs\.?|inr|₹)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
     private val debitRx = Regex("""(?i)\b(debited|spent|paid|withdrawn|sent|purchase|deducted|charged)\b""")
     private val creditRx = Regex("""(?i)\b(credited|received|deposited|refunded|refund)\b""")
+
+    /** Phrases that settle the direction on their own: "Rohan paid you" is money in, though it says "paid". */
+    private val clearlyInRx = Regex("""(?i)\b(paid you|sent you|has sent you|have sent you|paid to you|sent to you|transferred to you|you(?:'ve| have)? received|you(?:'ve| have)? got|money received|credited (?:to|in|into) your)\b""")
+    private val clearlyOutRx = Regex("""(?i)\b(you paid|you sent|you have paid|you've paid|you have sent|you've sent|debited from your|paid to|sent to)\b""")
     private val ignoreRx = Regex(
         """(?i)(\botp\b|one[ -]time password|verification code|will be debited|is due|due on|due date|""" +
             """min(?:imum)? amount due|total amount due|statement|has requested|collect request|request of|""" +
@@ -93,6 +97,8 @@ object SmsParser {
         val debitAt = debitRx.find(text)?.range?.first
         val creditAt = creditRx.find(text)?.range?.first
         val type = when {
+            clearlyInRx.containsMatchIn(text) -> TxnType.CREDIT
+            clearlyOutRx.containsMatchIn(text) -> TxnType.DEBIT
             debitAt != null && creditAt != null -> if (debitAt < creditAt) TxnType.DEBIT else TxnType.CREDIT
             debitAt != null -> TxnType.DEBIT
             creditAt != null -> TxnType.CREDIT

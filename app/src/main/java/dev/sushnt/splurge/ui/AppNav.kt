@@ -85,6 +85,10 @@ import kotlinx.serialization.Serializable
 sealed interface OpenRequest {
     data class Transaction(val id: Long) : OpenRequest
     data class PendingSms(val id: Long) : OpenRequest
+    /** From a widget: split this payment. */
+    data class Split(val txnId: Long) : OpenRequest
+    /** From a widget: add an expense. */
+    data object AddExpense : OpenRequest
 }
 
 // ---------------------------------------------------------------- App-wide state
@@ -175,6 +179,13 @@ fun SplurgeNavHost(vm: MainViewModel, authVm: AuthViewModel) {
         if (request is OpenRequest.PendingSms) {
             nav.navigate(ReviewRoute(request.id))
             vm.openRequest = null
+        }
+        // Widget taps: only once signed in and set up, so a widget never skips sign-in.
+        val inApp = auth.isSignedIn && auth.hasPhone && prefs.onboarded
+        when (request) {
+            is OpenRequest.Split -> { if (inApp) nav.navigate(SplitRoute(request.txnId)); vm.openRequest = null }
+            OpenRequest.AddExpense -> { if (inApp) nav.navigate(AddExpenseRoute); vm.openRequest = null }
+            else -> Unit
         }
     }
 

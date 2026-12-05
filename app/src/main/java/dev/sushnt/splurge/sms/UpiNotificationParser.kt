@@ -40,6 +40,11 @@ object UpiNotificationParser {
 
     private val amountRx = Regex("""(?i)(?:₹|rs\.?|inr)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)""")
     private val outRx = Regex("""(?i)\b(paid|sent|debited|transferred|you paid|payment (?:of .{0,20})?(?:successful|completed|done|sent))\b""")
+    /** "Rohan paid you ₹500" is money in even though it says "paid"; these phrases decide on their own. */
+    private val clearlyInRx = Regex("""(?i)\b(paid you|sent you|has sent you|have sent you|paid to you|sent to you|transferred to you|you(?:'ve| have)? received|you(?:'ve| have)? got|money received|credited (?:to|in|into) your)\b""")
+    private val clearlyOutRx = Regex("""(?i)\b(you paid|you sent|you have paid|you've paid|you have sent|you've sent|debited from your|paid to|sent to)\b""")
+    /** The name in "Rohan Mehta paid you ₹500". */
+    private val payerRx = Regex("""(?i)^\s*([A-Za-z][A-Za-z .'-]{1,40}?)\s+(?:has\s+)?(?:paid|sent)\s+you\b""")
     private val inRx = Regex("""(?i)\b(received|credited|got|deposited|refund(?:ed)?|added to your)\b""")
     private val skipRx = Regex(
         """(?i)\b(request(?:s|ed|ing)?|collect|remind(?:er)?|due|pending|failed|declined|unsuccessful|cancel(?:led|ed)?|""" +
@@ -62,6 +67,8 @@ object UpiNotificationParser {
         val isOut = outRx.containsMatchIn(all)
         val isIn = inRx.containsMatchIn(all)
         val type = when {
+            clearlyInRx.containsMatchIn(all) -> TxnType.CREDIT
+            clearlyOutRx.containsMatchIn(all) -> TxnType.DEBIT
             isOut && !isIn -> TxnType.DEBIT
             isIn && !isOut -> TxnType.CREDIT
             else -> null
@@ -69,7 +76,7 @@ object UpiNotificationParser {
 
         // Who it went to: "to X" in the text, else the title when it's a name rather than "Payment successful".
         val named = when (type) {
-            TxnType.CREDIT -> fromRx.find(all)?.groupValues?.get(1)
+            TxnType.CREDIT -> (payerRx.find(text) ?: payerRx.find(title) ?: fromRx.find(all))?.groupValues?.get(1)
             else -> toRx.find(all)?.groupValues?.get(1)
         }?.let(::tidy)
         val fromTitle = title.trim().takeIf { it.isNotBlank() && !amountRx.containsMatchIn(it) && !genericTitle.containsMatchIn(it) }

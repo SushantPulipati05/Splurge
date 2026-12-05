@@ -1,12 +1,15 @@
 package dev.sushnt.splurge.data
 
 import androidx.room.withTransaction
+import dev.sushnt.splurge.PendingPay
+import dev.sushnt.splurge.Prefs
 import dev.sushnt.splurge.sms.Notifier
 import dev.sushnt.splurge.sms.ParseResult
 import dev.sushnt.splurge.sms.SmsParser
 import dev.sushnt.splurge.sms.SmsTemplates
 import dev.sushnt.splurge.sms.UpiNotificationParser
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.combine
 
 sealed interface IngestResult {
@@ -18,6 +21,7 @@ sealed interface IngestResult {
 class SplurgeRepository(
     private val db: SplurgeDatabase,
     private val notifier: Notifier,
+    private val prefs: Prefs? = null,
     /** False for accounts the user keeps out of the budget (Profile › Accounts). */
     private val countsInBudget: (account: String?) -> Boolean = { true },
 ) {
@@ -153,6 +157,52 @@ class SplurgeRepository(
         )
     }
 
+    // ---------- Paying friends by UPI ----------
+
+    suspend fun setPersonUpi(personId: Long, upiId: String?) = dao.setPersonUpi(personId, upiId?.trim()?.ifBlank { null })
+
+    /** You're about to pay [personId] from your UPI app. Remember it so the bank's message can confirm it. */
+    fun startUpiPayment(personId: Long, amountPaise: Long) {
+        prefs?.pendingPay = PendingPay(personId, amountPaise, System.currentTimeMillis(), settled = false)
+    }
+
+    /**
+     * What the UPI app said when it came back. true = success: settle now. false = failed: forget it.
+     * null = it didn't say: keep waiting for the SMS or notification.
+     */
+    suspend fun finishUpiPayment(success: Boolean?) {
+        val prefs = prefs ?: return
+        val p = prefs.pendingPay ?: return
+        when (success) {
+            true -> if (!p.settled) {
+                recordSettlement(p.personId, p.amountPaise, SettleDirection.I_PAID_THEM, PayMethod.APP, "Paid with UPI")
+                prefs.pendingPay = p.copy(settled = true)
+            }
+            false -> prefs.pendingPay = null
+            null -> Unit
+        }
+    }
+
+    /**
+     * A new debit just came in. If it's the UPI payment you started from Settle up (same amount,
+     * within 30 minutes), mark the debt settled and keep the payment out of your spending.
+     */
+    private suspend fun matchPendingPay(txn: TransactionEntity): Boolean {
+        val prefs = prefs ?: return false
+        val p = prefs.pendingPay ?: return false
+        if (System.currentTimeMillis() - p.startedAt > PAY_WINDOW) { prefs.pendingPay = null; return false }
+        if (txn.type != TxnType.DEBIT || txn.amountPaise != p.amountPaise) return false
+        if (txn.timestamp < p.startedAt - 60_000L || txn.timestamp > p.startedAt + PAY_WINDOW) return false
+        val name = dao.personById(p.personId)?.name ?: "friend"
+        dao.updateTransaction(
+            txn.copy(merchant = "Paid $name back", isTransfer = true, countInBudget = false, needsReview = false, note = "Settle up")
+        )
+        if (!p.settled) recordSettlement(p.personId, p.amountPaise, SettleDirection.I_PAID_THEM, PayMethod.APP, "Paid with UPI")
+        prefs.pendingPay = null
+        notifier.paymentConfirmed(name, p.amountPaise)
+        return true
+    }
+
     // ---------- Budget ----------
 
     suspend fun saveBudget(monthlyPaise: Long, alertAt80: Boolean, resetDay: Int, limits: Map<Category, Long>) {
@@ -203,7 +253,12 @@ class SplurgeRepository(
      * read go to the review queue; everything else is skipped.
      * [live] is true for messages arriving now (they get the "New from SMS" prompt).
      */
-    suspend fun ingestSms(sender: String, body: String, timestamp: Long, live: Boolean): IngestResult {
+    /** One payment message at a time, so the live receiver and the catch-up never add the same SMS twice. */
+    private val ingestLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun ingestSms(sender: String, body: String, timestamp: Long, live: Boolean): IngestResult = ingestLock.withLock { ingestSmsLocked(sender, body, timestamp, live) }
+
+    private suspend fun ingestSmsLocked(sender: String, body: String, timestamp: Long, live: Boolean): IngestResult {
         val templates = dao.getTemplates()
         return when (val r = SmsParser.parse(sender, body, templates)) {
             is ParseResult.Parsed -> {
@@ -241,6 +296,7 @@ class SplurgeRepository(
                     needsReview = live && r.type == TxnType.DEBIT,
                 )
                 val id = dao.insertTransaction(txn)
+                if (matchPendingPay(txn.copy(id = id))) return IngestResult.Skipped
                 if (r.type == TxnType.DEBIT) checkBudgetAlert()
                 IngestResult.Inserted(txn.copy(id = id))
             }
@@ -265,7 +321,9 @@ class SplurgeRepository(
      * A payment notification from a UPI app. Merges with the bank SMS for the same payment
      * (same amount, within 10 minutes) so it's never counted twice.
      */
-    suspend fun ingestNotification(pkg: String, appName: String, title: String, text: String, timestamp: Long): IngestResult {
+    suspend fun ingestNotification(pkg: String, appName: String, title: String, text: String, timestamp: Long): IngestResult = ingestLock.withLock { ingestNotificationLocked(pkg, appName, title, text, timestamp) }
+
+    private suspend fun ingestNotificationLocked(pkg: String, appName: String, title: String, text: String, timestamp: Long): IngestResult {
         return when (val r = UpiNotificationParser.parse(appName, title, text)) {
             is UpiNotificationParser.Result.Payment -> {
                 val type = r.type.name
@@ -291,6 +349,7 @@ class SplurgeRepository(
                     notificationApp = pkg,
                 )
                 val id = dao.insertTransaction(txn)
+                if (matchPendingPay(txn.copy(id = id))) return IngestResult.Skipped
                 if (r.type == TxnType.DEBIT) checkBudgetAlert()
                 IngestResult.Inserted(txn.copy(id = id))
             }
@@ -365,3 +424,6 @@ class SplurgeRepository(
 
     suspend fun seedSampleData() = SampleData.seed(db, dao)
 }
+
+/** How long after starting a UPI payment we wait for the bank to confirm it. */
+private const val PAY_WINDOW = 30 * 60 * 1000L

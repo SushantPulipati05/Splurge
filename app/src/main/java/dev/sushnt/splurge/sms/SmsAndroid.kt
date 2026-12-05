@@ -33,9 +33,25 @@ class SmsImporter(private val context: Context, private val repo: SplurgeReposit
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
     /** Returns how many transactions were added. [onProgress] gets 0f..1f. */
-    suspend fun importRecent(days: Int = 90, onProgress: (Float) -> Unit = {}): Int = withContext(Dispatchers.IO) {
+    suspend fun importRecent(days: Int = 90, onProgress: (Float) -> Unit = {}): Int =
+        importSince(System.currentTimeMillis() - days * 24L * 60 * 60 * 1000, live = false, onProgress)
+
+    /**
+     * Picks up bank SMS that arrived while the phone wasn't letting Splurge run (battery savers,
+     * Force stop, Stop in Android Studio). Runs each time the app opens; duplicates are skipped.
+     */
+    suspend fun catchUp(prefs: dev.sushnt.splurge.Prefs): Int {
+        if (!prefs.onboarded || !prefs.smsEnabled || !hasPermission()) return 0
+        val now = System.currentTimeMillis()
+        val threeDays = 3 * 24L * 60 * 60 * 1000
+        val since = (prefs.lastSmsCheck.takeIf { it > 0 } ?: (now - threeDays)).coerceAtLeast(now - threeDays) - 10 * 60 * 1000L
+        val added = importSince(since, live = true)
+        prefs.lastSmsCheck = now
+        return added
+    }
+
+    private suspend fun importSince(since: Long, live: Boolean, onProgress: (Float) -> Unit = {}): Int = withContext(Dispatchers.IO) {
         if (!hasPermission()) return@withContext 0
-        val since = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000
         val rows = ArrayList<Triple<String, String, Long>>()
         context.contentResolver.query(
             Telephony.Sms.Inbox.CONTENT_URI,
@@ -55,7 +71,7 @@ class SmsImporter(private val context: Context, private val repo: SplurgeReposit
         }
         var added = 0
         rows.forEachIndexed { i, (sender, body, date) ->
-            if (repo.ingestSms(sender, body, date, live = false) is IngestResult.Inserted) added++
+            if (repo.ingestSms(sender, body, date, live = live) is IngestResult.Inserted) added++
             if (i % 20 == 0) onProgress(i / rows.size.coerceAtLeast(1).toFloat())
         }
         onProgress(1f)
@@ -155,6 +171,20 @@ class Notifier(private val context: Context) {
                 .setContentText("${Money.format(spentPaise)} of ${Money.format(budgetPaise)} spent this month")
                 .setAutoCancel(true)
                 .setContentIntent(open(null, 0, 900001)),
+        )
+    }
+
+    /** The UPI payment you made from Settle up has been confirmed by your bank. */
+    fun paymentConfirmed(name: String, amountPaise: Long) {
+        val first = name.substringBefore(' ')
+        post(
+            900100,
+            NotificationCompat.Builder(context, CH_TXN)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Paid $first ${Money.format(amountPaise)}")
+                .setContentText("Your bank confirmed it, so it's marked as settled.")
+                .setAutoCancel(true)
+                .setContentIntent(open(null, 0, 900100)),
         )
     }
 

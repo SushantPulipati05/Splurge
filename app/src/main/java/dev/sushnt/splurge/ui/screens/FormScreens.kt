@@ -240,6 +240,7 @@ fun EditTransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
     var note by remember(t.id) { mutableStateOf(t.note) }
     var countIn by remember(t.id) { mutableStateOf(t.countInBudget) }
     var transfer by remember(t.id) { mutableStateOf(t.isTransfer) }
+    var type by remember(t.id) { mutableStateOf(t.type) }
     var showDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val amountPaise = Money.parse(amount) ?: 0L
@@ -255,7 +256,8 @@ fun EditTransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
                     category = category,
                     timestamp = timestamp,
                     note = note.trim(),
-                    countInBudget = countIn && !transfer,
+                    type = type,
+                    countInBudget = type == TxnType.DEBIT && countIn && !transfer,
                     isTransfer = transfer,
                 )
             )
@@ -276,6 +278,19 @@ fun EditTransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    // Fix a payment that was read the wrong way round, e.g. "Rohan paid you" logged as spending.
+                    SegmentedControl(
+                        listOf("Money out", "Money in"),
+                        if (type == TxnType.DEBIT) 0 else 1,
+                        onSelect = { i ->
+                            val newType = if (i == 0) TxnType.DEBIT else TxnType.CREDIT
+                            if (newType != type) {
+                                type = newType
+                                category = if (newType == TxnType.CREDIT) Category.INCOME else if (category == Category.INCOME) Category.OTHER else category
+                            }
+                        },
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
                     Text("Amount", style = T.BodyMedium, color = G.TextSecondary)
                     AmountInput(amount, { amount = it })
                     Text(
@@ -297,10 +312,10 @@ fun EditTransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
             item(key = "category") {
                 Column(Modifier.padding(top = 28.dp).appear(2), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SectionLabel("Category")
-                    CategoryChips(category, { category = it }, includeIncome = t.type == TxnType.CREDIT)
+                    CategoryChips(category, { category = it }, includeIncome = type == TxnType.CREDIT)
                 }
             }
-            if (t.type == TxnType.DEBIT) {
+            if (type == TxnType.DEBIT) {
                 item(key = "switches") {
                     Column(Modifier.padding(top = 20.dp).topHairline().appear(3)) {
                         SwitchRow(

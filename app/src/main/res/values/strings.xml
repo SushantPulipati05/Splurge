@@ -1,3 +1,16 @@
 <resources>
     <string name="app_name">Splurge</string>
+    <!-- Home-screen widgets -->
+    <string name="widget_runway_label">Runway</string>
+    <string name="widget_runway_desc">What you can safely spend today, with a dot for every day of the month</string>
+    <string name="widget_category_ring_label">Where it went</string>
+    <string name="widget_category_ring_desc">This month\'s spending by category, as a ring</string>
+    <string name="widget_week_bars_label">Last 7 days</string>
+    <string name="widget_week_bars_desc">Your daily spending this week against your daily limit</string>
+    <string name="widget_at_a_glance_label">At a glance</string>
+    <string name="widget_at_a_glance_desc">What\'s left today, written on your wallpaper</string>
+    <string name="widget_repeats_label">One-tap repeats</string>
+    <string name="widget_repeats_desc">Log your usual small payments again in one tap</string>
+    <string name="widget_just_paid_label">Just paid: split it?</string>
+    <string name="widget_just_paid_desc">Split your latest payment with friends in one tap</string>
 </resources>

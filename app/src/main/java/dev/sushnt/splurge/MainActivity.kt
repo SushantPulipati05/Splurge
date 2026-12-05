@@ -1,5 +1,6 @@
 package dev.sushnt.splurge
 
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -55,7 +56,21 @@ class MainActivity : ComponentActivity() {
             txn > 0 -> vm.openRequest = OpenRequest.Transaction(txn)
             pending > 0 -> vm.openRequest = OpenRequest.PendingSms(pending)
         }
+        // Widget taps: splurge://add or splurge://split/<id>
+        intent.data?.takeIf { it.scheme == "splurge" }?.let { uri ->
+            when (uri.host) {
+                "add" -> vm.openRequest = OpenRequest.AddExpense
+                "split" -> uri.lastPathSegment?.toLongOrNull()?.let { vm.openRequest = OpenRequest.Split(it) }
+            }
+            intent.data = null
+        }
         intent.removeExtra(Notifier.EXTRA_TXN)
         intent.removeExtra(Notifier.EXTRA_PENDING)
+    }
+
+    /** Every time Splurge comes to the front, pick up any bank SMS it missed while it couldn't run. */
+    override fun onResume() {
+        super.onResume()
+        container.appScope.launch { container.smsImporter.catchUp(container.prefs) }
     }
 }

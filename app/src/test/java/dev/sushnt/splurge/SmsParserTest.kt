@@ -95,4 +95,18 @@ class SmsParserTest {
         assertEquals(2806L, shares[null])
         assertEquals(2807L, shares[1L])
     }
+
+    @Test fun friendSentYouIsCredit() {
+        val r = parsed("JD-HDFCBK", "Rohan Mehta has sent you Rs.500.00 via UPI to A/c XX4821. UPI Ref 433812907999")
+        assertEquals(TxnType.CREDIT, r.type)
+        assertEquals(50000L, r.amountPaise)
+    }
+
+    @Test fun paidYouIsCredit() {
+        assertEquals(TxnType.CREDIT, parsed("VM-SBIUPI", "Aditi Rao paid you Rs 1,200 to your A/c XX7702 on 04-12-26").type)
+    }
+
+    @Test fun youPaidStillDebit() {
+        assertEquals(TxnType.DEBIT, parsed("VM-HDFCBK", "You paid Rs.250 to kabir@okaxis from A/c XX4821. UPI Ref 433812908001").type)
+    }
 }

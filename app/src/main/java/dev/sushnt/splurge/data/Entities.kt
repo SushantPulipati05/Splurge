@@ -65,6 +65,8 @@ data class PersonEntity(
     val name: String,
     val phone: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Their UPI ID, for paying them back from the Settle up sheet. */
+    val upiId: String? = null,
 )
 
 /**

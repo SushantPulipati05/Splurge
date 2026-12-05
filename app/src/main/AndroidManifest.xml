@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Lets the app ask to skip battery optimisation, so bank SMS are read even when it is closed. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".SplurgeApp"
@@ -39,6 +41,74 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Home-screen widgets -->
+        <receiver
+            android:name=".widget.RunwayWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_runway_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_runway" />
+        </receiver>
+        <receiver
+            android:name=".widget.CategoryRingWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_category_ring_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_category_ring" />
+        </receiver>
+        <receiver
+            android:name=".widget.WeekBarsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_week_bars_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_week_bars" />
+        </receiver>
+        <receiver
+            android:name=".widget.AtAGlanceWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_at_a_glance_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_at_a_glance" />
+        </receiver>
+        <receiver
+            android:name=".widget.RepeatsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_repeats_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_repeats" />
+        </receiver>
+        <receiver
+            android:name=".widget.JustPaidWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_just_paid_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_just_paid" />
+        </receiver>
 
         <!-- Reads payment notifications from UPI apps, once the user allows notification access. -->
         <service

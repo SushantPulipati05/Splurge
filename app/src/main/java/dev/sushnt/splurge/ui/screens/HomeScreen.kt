@@ -14,6 +14,7 @@ import dev.sushnt.splurge.container
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import dev.sushnt.splurge.sms.BackgroundAccess
 import dev.sushnt.splurge.sms.UpiNotificationListener
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -386,7 +387,12 @@ private fun OverviewTab(
     val context = LocalContext.current
     // Checked again every time you come back to the app, e.g. from the settings screen.
     var notifAccess by remember { mutableStateOf(UpiNotificationListener.isEnabled(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { notifAccess = UpiNotificationListener.isEnabled(context) }
+    var bgAllowed by remember { mutableStateOf(BackgroundAccess.isAllowed(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        notifAccess = UpiNotificationListener.isEnabled(context)
+        bgAllowed = BackgroundAccess.isAllowed(context)
+    }
+    val showBgBanner = !bgAllowed && context.container.prefs.smsEnabled
     val budget = s.budget?.monthlyPaise ?: 0L
     val spent = s.spentThisPeriod
     val over = budget in 1 until spent
@@ -495,7 +501,19 @@ private fun OverviewTab(
                 }
             }
         }
-        if (review.isNotEmpty() || s.pending.isNotEmpty() || !notifAccess) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+        if (showBgBanner) {
+            item(key = "background") {
+                Box(Modifier.padding(bottom = 12.dp).animateItem().appear(3, "background", seen)) {
+                    Banner(
+                        text = "Splurge can miss bank SMS",
+                        sub = "Your phone stops it running in the background. Allow it so payments show up straight away.",
+                        action = "Allow",
+                        onClick = { BackgroundAccess.request(context) },
+                    )
+                }
+            }
+        }
+        if (review.isNotEmpty() || s.pending.isNotEmpty() || !notifAccess || showBgBanner) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
         item(key = "cards") {
             Row(Modifier.padding(bottom = 28.dp).fillMaxWidth().tourTarget("balances").appear(4, "cards", seen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BalanceCard("Owed to you", s.owedToYou, true, "${s.owedCount} ${if (s.owedCount == 1) "person" else "people"}", Icons.Outlined.ArrowDownward, Modifier.weight(1f)) { onIous(0) }

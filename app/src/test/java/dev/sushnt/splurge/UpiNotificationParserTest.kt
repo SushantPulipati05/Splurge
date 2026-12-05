@@ -66,4 +66,25 @@ class UpiNotificationParserTest {
     @Test fun noAmountIsIgnored() {
         assertTrue(UpiNotificationParser.parse("PhonePe", "Your KYC is complete", "Enjoy UPI") is Result.NotAPayment)
     }
+
+    @Test fun friendPaidYouIsMoneyIn() {
+        val r = pay("Rohan Mehta", "Paid you ₹500")
+        assertEquals(TxnType.CREDIT, r.type)
+        assertEquals("Rohan Mehta", r.merchant)
+        assertEquals(50000L, r.amountPaise)
+    }
+
+    @Test fun nameInTextPaidYou() {
+        val r = pay("Google Pay", "Aditi Rao paid you ₹1,200")
+        assertEquals(TxnType.CREDIT, r.type)
+        assertEquals("Aditi Rao", r.merchant)
+    }
+
+    @Test fun sentYouIsMoneyIn() {
+        assertEquals(TxnType.CREDIT, pay("Money received", "Kabir has sent you ₹250", "PhonePe").type)
+    }
+
+    @Test fun youPaidStillMoneyOut() {
+        assertEquals(TxnType.DEBIT, pay("Payment successful", "You paid ₹250 to Kabir").type)
+    }
 }

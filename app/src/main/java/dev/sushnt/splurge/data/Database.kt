@@ -69,6 +69,12 @@ interface SplurgeDao {
     @Insert
     suspend fun insertPerson(p: PersonEntity): Long
 
+    @Query("UPDATE people SET upiId = :upiId WHERE id = :id")
+    suspend fun setPersonUpi(id: Long, upiId: String?)
+
+    @Query("SELECT * FROM people WHERE id = :id")
+    suspend fun personById(id: Long): PersonEntity?
+
     // Shares
     @Query("SELECT * FROM shares")
     fun observeShares(): Flow<List<ShareEntity>>
@@ -149,11 +155,18 @@ interface SplurgeDao {
         PendingSmsEntity::class,
         SmsTemplateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class SplurgeDatabase : RoomDatabase() {
     abstract fun dao(): SplurgeDao
+}
+
+/** Version 3 remembers each friend's UPI ID, for paying them back. Existing data is kept. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE people ADD COLUMN upiId TEXT")
+    }
 }
 
 /** Version 2 remembers which UPI app's notification a payment came from. Existing data is kept. */

@@ -1,5 +1,7 @@
 package dev.sushnt.splurge.ui.screens
 
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.text.style.TextAlign
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -114,13 +116,68 @@ fun SettleUpSheet(vm: MainViewModel, s: Snapshot, personId: Long, presetPaise: L
     val amount = Money.parse(amountText) ?: 0L
     val part = if (amount == owed) 0 else 1
 
+    // Paying them back straight from your UPI app.
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var upiText by remember { mutableStateOf(person.upiId.orEmpty()) }
+    var upiSaved by remember { mutableStateOf(person.upiId) }
+    val upiNow = (upiSaved ?: upiText).trim()
+    val upiValid = Regex("""^[\w.\-]{2,}@[A-Za-z]{2,}$""").matches(upiNow)
+    var payError by remember { mutableStateOf<String?>(null) }
+    var waiting by remember { mutableStateOf(false) }
+    var paying by remember { mutableStateOf(0L) }
+    var balanceAtPay by remember { mutableStateOf(balance) }
+    val payLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        // UPI apps send back "...&Status=SUCCESS&..." (or FAILURE). Some send nothing at all.
+        val response = res.data?.getStringExtra("response") ?: res.data?.getStringExtra("Status").orEmpty()
+        val status = Regex("(?i)status=([a-z]+)").find(response)?.groupValues?.get(1)?.uppercase() ?: response.trim().uppercase()
+        val success = when (status) { "SUCCESS" -> true; "FAILURE", "FAILED" -> false; else -> null }
+        vm.run { finishUpiPayment(success) }
+        when (success) {
+            true -> done = true
+            false -> payError = "That payment didn't go through. Try another UPI app, or copy the UPI ID and pay from any app."
+            null -> waiting = true
+        }
+    }
+    // Waiting, and the bank's message arrived while the sheet is open: show the tick.
+    LaunchedEffect(waiting, balance) { if (waiting && balance >= balanceAtPay + paying) done = true }
+
+    fun payWithUpi() {
+        payError = null
+        if (upiSaved == null) { vm.run { setPersonUpi(personId, upiNow) }; upiSaved = upiNow }
+        paying = amount
+        balanceAtPay = balance
+        vm.repo.startUpiPayment(personId, amount)
+        val uri = android.net.Uri.parse(
+            "upi://pay?pa=${android.net.Uri.encode(upiNow)}&pn=${android.net.Uri.encode(person.name)}" +
+                "&am=${String.format(java.util.Locale.US, "%.2f", amount / 100.0)}&cu=INR&tn=${android.net.Uri.encode("Splurge settle up")}"
+        )
+        val chooser = android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_VIEW, uri), "Pay $first with")
+        runCatching { payLauncher.launch(chooser) }.onFailure { payError = "No UPI app found on this phone." }
+    }
+
     GSheet(onDismiss) { dismiss ->
         AnimatedContent(
-            targetState = done,
+            targetState = when { done -> 2; waiting -> 1; else -> 0 },
             transitionSpec = { (fadeIn(tween(250)) + scaleIn(tween(250), initialScale = 0.95f)) togetherWith fadeOut(tween(150)) },
             label = "settle",
-        ) { isDone ->
-            if (!isDone) {
+        ) { stage ->
+            if (stage == 1) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(Modifier.size(36.dp), color = G.Accent, strokeWidth = 3.dp)
+                    Text("Waiting for your bank", style = T.Heading, color = G.Text)
+                    Text(
+                        "As soon as the SMS or UPI notification for ${Money.format(paying)} arrives, Splurge marks it settled with $first. You can close this.",
+                        style = T.Body, color = G.TextSecondary, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    PrimaryButton("Done", dismiss)
+                }
+            } else if (stage == 0) {
                 Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Avatar(initialsOf(person.name), size = 40.dp)
@@ -144,6 +201,41 @@ fun SettleUpSheet(vm: MainViewModel, s: Snapshot, personId: Long, presetPaise: L
                             Text("That's more than ${Money.format(owed)}", style = T.Caption, color = G.Negative)
                         }
                     }
+                    if (!theyOweMe && owed > 0) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (upiSaved == null) {
+                                InlineField("$first's UPI ID", upiText, { upiText = it.trim(); payError = null }, placeholder = "name@bank")
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("To $upiSaved", style = T.Caption, color = G.TextSecondary, modifier = Modifier.weight(1f))
+                                    TextAction("Change", { upiText = upiSaved.orEmpty(); upiSaved = null })
+                                }
+                            }
+                            PrimaryButton(
+                                text = "Pay ${Money.format(amount)} with UPI",
+                                enabled = amount in 1..owed && upiValid,
+                                onClick = ::payWithUpi,
+                            )
+                            ExpandIn(payError != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(payError.orEmpty(), style = T.Caption, color = G.Negative)
+                                    if (upiValid) TextAction("Copy UPI ID and pay myself", {
+                                        clipboard.setText(AnnotatedString(upiNow))
+                                        paying = amount
+                                        balanceAtPay = balance
+                                        vm.repo.startUpiPayment(personId, amount)
+                                        waiting = true
+                                    })
+                                }
+                            }
+                            Text(
+                                "Splurge marks it settled when your bank confirms the payment.",
+                                style = T.Caption, color = G.TextTertiary,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
+                        }
+                        Text("Or record a payment you've already made", style = T.CaptionStrong, color = G.TextSecondary, modifier = Modifier.topHairline().padding(top = 16.dp))
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SectionLabel("Paid with")
                         Row {
@@ -157,10 +249,7 @@ fun SettleUpSheet(vm: MainViewModel, s: Snapshot, personId: Long, presetPaise: L
                         InlineField("Note", note, { note = it }, placeholder = "Optional")
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PrimaryButton(
-                            text = "Record ${Money.format(amount)} payment",
-                            enabled = amount in 1..owed,
-                            onClick = {
+                        val record: () -> Unit = {
                                 vm.run {
                                     recordSettlement(
                                         personId, amount,
@@ -169,8 +258,12 @@ fun SettleUpSheet(vm: MainViewModel, s: Snapshot, personId: Long, presetPaise: L
                                     )
                                 }
                                 done = true
-                            },
-                        )
+                        }
+                        if (theyOweMe || owed == 0L) {
+                            PrimaryButton(text = "Record ${Money.format(amount)} payment", enabled = amount in 1..owed, onClick = record)
+                        } else {
+                            SecondaryButton("Record ${Money.format(amount)} as paid", onClick = { if (amount in 1..owed) record() })
+                        }
                         Text(
                             "This only updates your records. No money is moved.",
                             style = T.Caption, color = G.TextTertiary,
@@ -186,7 +279,7 @@ fun SettleUpSheet(vm: MainViewModel, s: Snapshot, personId: Long, presetPaise: L
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     SuccessCheck()
-                    Text("Payment recorded", style = T.Heading, color = G.Text)
+                    Text(if (!theyOweMe && paying > 0) "Paid $first" else "Payment recorded", style = T.Heading, color = G.Text)
                     val left = s.balanceOf(personId)
                     if (left == 0L) Text("You and $first are all square", style = T.Body, color = G.TextSecondary)
                     else Row(verticalAlignment = Alignment.CenterVertically) {

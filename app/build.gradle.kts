@@ -73,5 +73,8 @@ dependencies {
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
 
+    // Home-screen widgets
+    implementation(libs.androidx.glance.appwidget)
+
     testImplementation(libs.junit)
 }
