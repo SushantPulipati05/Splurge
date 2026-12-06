@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.unit.Dp
+import dev.sushnt.splurge.ui.components.GlassHeaderLayout
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -144,9 +148,16 @@ fun BudgetScreen(vm: MainViewModel, nav: NavHostController) {
     val assigned = limits.values.sumOf { Money.parse(it) ?: 0L }
     val unassigned = monthlyPaise - assigned
 
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding().imePadding()) {
-        ContextHeader("Budget", leading = { BackButton { nav.goBack() } })
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp)) {
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground).imePadding(),
+        header = {
+            ContextHeader("Budget", leading = { BackButton { nav.goBack() } })
+        },
+    ) { top ->
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 28.dp, bottom = 24.dp)) {
             item(key = "hero") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp).appear(0),
@@ -265,13 +276,20 @@ fun EditTransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
         nav.goBack()
     }
 
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding().imePadding()) {
-        ContextHeader(
-            "Edit transaction",
-            leading = { IconCircleButton(Icons.Outlined.Close, "Cancel", { nav.goBack() }) },
-            trailing = { TextAction("Save", { save() }, style = T.BodyStrong) },
-        )
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 32.dp)) {
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground).imePadding(),
+        header = {
+            ContextHeader(
+                "Edit transaction",
+                leading = { IconCircleButton(Icons.Outlined.Close, "Cancel", { nav.goBack() }) },
+                trailing = { TextAction("Save", { save() }, style = T.BodyStrong) },
+            )
+        },
+    ) { top ->
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 28.dp, bottom = 32.dp)) {
             item(key = "hero") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp).appear(0),
@@ -365,15 +383,20 @@ private val rawAmountRx = Regex("""(?i)(?:rs\.?|inr|usd|₹)\s*([0-9][0-9,]*(?:\
 @Composable
 fun ReviewSmsScreen(vm: MainViewModel, nav: NavHostController, pendingId: Long) {
     val pending by produceState<PendingSmsEntity?>(null, pendingId) { value = vm.repo.getPending(pendingId) }
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding().imePadding()) {
-        ContextHeader("Review message", leading = { BackButton { nav.goBack() } })
+    // The header stays pinned; the message scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground).imePadding(),
+        header = { ContextHeader("Review message", leading = { BackButton { nav.goBack() } }) },
+    ) { top ->
         val p = pending
-        if (p != null) ReviewBody(vm, nav, p)
+        if (p != null) ReviewBody(vm, nav, p, listState, top)
     }
 }
 
 @Composable
-private fun ReviewBody(vm: MainViewModel, nav: NavHostController, p: PendingSmsEntity) {
+private fun ReviewBody(vm: MainViewModel, nav: NavHostController, p: PendingSmsEntity, listState: LazyListState, top: Dp) {
     var kind by remember { mutableIntStateOf(0) } // 0 money out, 1 money in, 2 neither
     var amount by remember { mutableStateOf(p.guessAmountPaise?.let { Money.toInput(it) } ?: "") }
     var name by remember { mutableStateOf(p.guessMerchant ?: "") }
@@ -391,7 +414,7 @@ private fun ReviewBody(vm: MainViewModel, nav: NavHostController, p: PendingSmsE
     }
 
     Column(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp)) {
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 28.dp, bottom = 24.dp)) {
             item(key = "intro") {
                 Column(Modifier.appear(0), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("We couldn't read this one. Check our guess and we'll learn this format.", style = T.Body, color = G.TextSecondary)

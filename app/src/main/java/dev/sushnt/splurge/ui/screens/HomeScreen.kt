@@ -2,6 +2,10 @@ package dev.sushnt.splurge.ui.screens
 
 import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.delay
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import androidx.compose.runtime.produceState
 import dev.sushnt.splurge.ui.components.AppTour
 import dev.sushnt.splurge.ui.components.LocalTour
 import dev.sushnt.splurge.ui.components.TourController
@@ -93,6 +97,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import dev.sushnt.splurge.ui.components.GlassHeaderLayout
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -308,23 +315,41 @@ fun FloatingTabBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = 
 // ---------------------------------------------------------------- Shared rows
 
 @Composable
-private fun topPadding() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-
-@Composable
-private fun listPadding() = PaddingValues(
+private fun listPadding(top: Dp) = PaddingValues(
     start = 20.dp, end = 20.dp,
-    top = topPadding() + 4.dp,
+    top = top + 8.dp,
     bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 112.dp,
 )
 
+/** Today's date and the time, e.g. "Sun, 6 Dec · 3:26 PM". Ticks over on every new minute. */
 @Composable
-private fun TabHeader(title: String, big: Boolean, onAdd: () -> Unit, addTourKey: String? = null) {
+private fun rememberClock(): String {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            value = System.currentTimeMillis()
+            delay(60_000L - value % 60_000L)
+        }
+    }
+    return remember(now / 60_000L) { SimpleDateFormat("EEE, d MMM · h:mm a", Locale.getDefault()).format(Date(now)) }
+}
+
+/** Spacing around a tab's header inside the glass bar. */
+@Composable
+private fun TabHeaderBar(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp)) { content() }
+}
+
+@Composable
+private fun TabHeader(title: String, big: Boolean, onAdd: () -> Unit, addTourKey: String? = null, subtitle: String? = null) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = if (big) T.Heading else HeaderLabel, color = if (big) G.Text else G.TextSecondary)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = if (big) T.Heading else HeaderLabel, color = if (big) G.Text else G.TextSecondary)
+            if (subtitle != null) Text(subtitle, style = T.Caption, color = G.TextTertiary)
+        }
         Box(if (addTourKey != null) Modifier.tourTarget(addTourKey) else Modifier) {
             IconCircleButton(Icons.Outlined.Add, "Add expense", onAdd, accent = true)
         }
@@ -402,12 +427,14 @@ private fun OverviewTab(
     val recent = s.transactions.take(6)
 
     // Blue glow from the top right; turns coral and moves to the centre when you go over budget.
-    LazyColumn(Modifier.fillMaxSize().pageGlow(if (over) Glow.Owe else Glow.Spend, x = if (over) 0.5f else 0.85f), contentPadding = listPadding()) {
-        item(key = "header") {
-            Box(Modifier.appear(0, "header", seen)) {
-                TabHeader(Dates.monthLabel(), big = false, onAdd = onAdd, addTourKey = "add")
-            }
-        }
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().pageGlow(if (over) Glow.Owe else Glow.Spend, x = if (over) 0.5f else 0.85f),
+        header = { TabHeaderBar { TabHeader(Dates.monthLabel(), big = false, onAdd = onAdd, addTourKey = "add", subtitle = rememberClock()) } },
+    ) { top ->
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = listPadding(top)) {
         item(key = "hero") {
             Column(
                 Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 28.dp).appear(1, "hero", seen).tourTarget("hero"),
@@ -562,6 +589,7 @@ private fun OverviewTab(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -607,8 +635,13 @@ private fun IousTab(
     val allSquare = owed.isEmpty() && owe.isEmpty()
 
     // Green glow when you're owed overall, coral when you owe.
-    LazyColumn(Modifier.fillMaxSize().pageGlow(if (net < 0) Glow.Owe else Glow.Owed, x = 0.15f), contentPadding = listPadding()) {
-        item(key = "header") { Box(Modifier.appear(0, "header", seen)) { TabHeader("Shared balances", big = false, onAdd = onAdd) } }
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().pageGlow(if (net < 0) Glow.Owe else Glow.Owed, x = 0.15f),
+        header = { TabHeaderBar { TabHeader("Shared balances", big = false, onAdd = onAdd) } },
+    ) { top ->
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = listPadding(top)) {
         item(key = "hero") {
             Column(
                 Modifier.fillMaxWidth().padding(top = 32.dp, bottom = 28.dp).appear(1, "hero", seen),
@@ -689,6 +722,7 @@ private fun IousTab(
             }
         }
     }
+    }
 }
 
 // ---------------------------------------------------------------- Transactions
@@ -701,8 +735,13 @@ private fun TransactionsTab(s: Snapshot, onAdd: () -> Unit, onTxn: (Long) -> Uni
     val shown = s.transactions.filter { filter == null || it.category.name == filter }
     val groups = groupByDay(s, shown)
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
-        item(key = "header") { Box(Modifier.appear(0, "header", seen)) { TabHeader("Transactions", big = true, onAdd = onAdd) } }
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize(),
+        header = { TabHeaderBar { TabHeader("Transactions", big = true, onAdd = onAdd) } },
+    ) { top ->
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = listPadding(top)) {
         item(key = "chips") {
             LazyRow(
                 Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp).appear(1, "chips", seen),
@@ -744,6 +783,7 @@ private fun TransactionsTab(s: Snapshot, onAdd: () -> Unit, onTxn: (Long) -> Uni
                 }
             }
         }
+    }
     }
 }
 

@@ -1,6 +1,8 @@
 package dev.sushnt.splurge.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import dev.sushnt.splurge.ui.components.GlassHeaderLayout
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -325,12 +327,19 @@ fun ExpenseEditorScreen(vm: MainViewModel, nav: NavHostController, existingTxnId
 
     fun nameOf(id: Long): String = if (id == YOU) "You" else s.peopleById[id]?.name ?: "Someone"
 
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding().imePadding()) {
-        ContextHeader(
-            if (adding) "Add expense" else "Split expense",
-            leading = { IconCircleButton(Icons.Outlined.Close, "Close", { nav.goBack() }) },
-        )
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp)) {
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground).imePadding(),
+        header = {
+            ContextHeader(
+                if (adding) "Add expense" else "Split expense",
+                leading = { IconCircleButton(Icons.Outlined.Close, "Close", { nav.goBack() }) },
+            )
+        },
+    ) { top ->
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 28.dp, bottom = 24.dp)) {
             if (adding) {
                 item(key = "amount") {
                     Column(

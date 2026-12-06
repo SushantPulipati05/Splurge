@@ -421,7 +421,7 @@ fun DetailRow(label: String, value: String, valueStyle: TextStyle = T.BodyMedium
 /** Header with a back/close button, centred title and an optional action. */
 @Composable
 fun ContextHeader(title: String, leading: @Composable () -> Unit, trailing: (@Composable () -> Unit)? = null) {
-    Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp)) {
+    Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)) {
         Box(Modifier.align(Alignment.CenterStart)) { leading() }
         Text(title, style = T.Title, color = G.Text, modifier = Modifier.align(Alignment.Center))
         if (trailing != null) Box(Modifier.align(Alignment.CenterEnd)) { trailing() }

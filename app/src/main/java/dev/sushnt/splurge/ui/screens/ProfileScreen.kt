@@ -1,6 +1,8 @@
 package dev.sushnt.splurge.ui.screens
 
 import android.content.Context
+import dev.sushnt.splurge.ui.components.GlassHeaderLayout
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -352,11 +354,18 @@ fun AccountsScreen(vm: MainViewModel, nav: NavHostController) {
     val accounts = s.transactions.filter { it.account != null }.groupBy { it.account!! }
         .toList().sortedByDescending { it.second.size }
 
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding()) {
-        ContextHeader("Accounts and sources", leading = { BackButton { nav.goBack() } })
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground),
+        header = {
+            ContextHeader("Accounts and sources", leading = { BackButton { nav.goBack() } })
+        },
+    ) { top ->
         LazyColumn(
-            Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 32.dp),
+            Modifier.weight(1f), state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 24.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             if (!notifAccess) {

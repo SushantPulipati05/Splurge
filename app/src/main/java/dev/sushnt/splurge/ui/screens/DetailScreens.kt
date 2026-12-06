@@ -1,6 +1,8 @@
 package dev.sushnt.splurge.ui.screens
 
 import android.content.Intent
+import dev.sushnt.splurge.ui.components.GlassHeaderLayout
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -111,13 +113,20 @@ fun TransactionScreen(vm: MainViewModel, nav: NavHostController, id: Long) {
     val others = shares.filter { it.personId != null }
 
     // Blue glow centred behind the amount (green for money in).
-    Column(Modifier.fillMaxSize().background(G.Ground).pageGlow(if (t.type == TxnType.CREDIT) Glow.Owed else Glow.Spend).statusBarsPadding()) {
-        ContextHeader(
-            "Transaction",
-            leading = { BackButton { nav.goBack() } },
-            trailing = { IconCircleButton(Icons.Outlined.Edit, "Edit transaction", { nav.navigate(EditTxnRoute(t.id)) }) },
-        )
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 32.dp, bottom = bottomSpace())) {
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground).pageGlow(if (t.type == TxnType.CREDIT) Glow.Owed else Glow.Spend),
+        header = {
+            ContextHeader(
+                "Transaction",
+                leading = { BackButton { nav.goBack() } },
+                trailing = { IconCircleButton(Icons.Outlined.Edit, "Edit transaction", { nav.navigate(EditTxnRoute(t.id)) }) },
+            )
+        },
+    ) { top ->
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 32.dp, bottom = bottomSpace())) {
             item(key = "summary") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp).appear(0, "summary", seen),
@@ -247,9 +256,16 @@ fun PersonLedgerScreen(vm: MainViewModel, nav: NavHostController, personId: Long
     val history = s.historyFor(personId)
     val sharedCount = history.count { !it.isSettlement }
 
-    Column(Modifier.fillMaxSize().background(G.Ground).statusBarsPadding()) {
-        ContextHeader(p.name, leading = { BackButton { nav.goBack() } })
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 32.dp, bottom = bottomSpace())) {
+    // The header stays pinned; the list scrolls behind it through frosted glass.
+    val listState = rememberLazyListState()
+    GlassHeaderLayout(
+        listState,
+        Modifier.fillMaxSize().background(G.Ground),
+        header = {
+            ContextHeader(p.name, leading = { BackButton { nav.goBack() } })
+        },
+    ) { top ->
+        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 32.dp, bottom = bottomSpace())) {
             item(key = "hero") {
                 Column(
                     Modifier.fillMaxWidth().padding(vertical = 12.dp).appear(0, "hero", seen),
