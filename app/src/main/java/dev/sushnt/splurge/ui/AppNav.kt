@@ -104,6 +104,12 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
 
     var openRequest by mutableStateOf<OpenRequest?>(null)
 
+    /** A suggestion notification was tapped: the Home card turns that feature on once the app is open. */
+    var pendingSuggestion by mutableStateOf<String?>(null)
+
+    /** False while the app lock screen is up, so nothing pops up over it. */
+    var unlocked by mutableStateOf(true)
+
     fun run(block: suspend SplurgeRepository.() -> Unit) {
         viewModelScope.launch { repo.block() }
     }

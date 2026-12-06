@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.sushnt.splurge.ui.theme.G
 
 /** Real blur needs Android 12 (API 31). Older phones get a darker see-through bar instead. */
 private val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -48,6 +49,9 @@ private val GlassShape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.
  *
  * How the blur works: the content is recorded into a graphics layer as it draws, and the header
  * draws that same layer again, blurred and clipped to its own shape. No extra library needed.
+ *
+ * [modifier] is for the screen itself (background, glow, keyboard padding): it's applied inside the
+ * recording so the glass blurs it too.
  *
  * [content] gets the header's height as top padding: add it to the list's contentPadding so the
  * first item starts below the header but can still scroll up behind it.
@@ -74,13 +78,17 @@ fun GlassHeaderLayout(
     }
     val glass by animateFloatAsState(target, tween(180), label = "glass")
 
-    Box(modifier) {
-        // The scrolling content, recorded so the header can draw it again, blurred.
+    Box(Modifier.fillMaxSize()) {
+        // The screen (background and glow included) is recorded as it draws, so the header can
+        // draw it again, blurred. The background has to be in the recording: without it the blurred
+        // copy is just blurred text on nothing, and the sharp text underneath shows straight through.
         Column(
-            Modifier.fillMaxSize().drawWithContent {
-                behind.record { this@drawWithContent.drawContent() }
-                drawLayer(behind)
-            },
+            Modifier.fillMaxSize()
+                .drawWithContent {
+                    behind.record { this@drawWithContent.drawContent() }
+                    drawLayer(behind)
+                }
+                .then(modifier),
         ) { content(headerHeight) }
 
         Box(Modifier.fillMaxWidth().onSizeChanged { headerHeightPx = it.height }) {
@@ -110,6 +118,10 @@ fun GlassHeaderLayout(
                                 // Reading the scroll position here redraws the glass as the list moves.
                                 listState.firstVisibleItemScrollOffset
                                 listState.firstVisibleItemIndex
+                                // A solid base first. Some screens (the Home tabs) get their dark
+                                // background from the screen around them, so the recording alone is
+                                // see-through, and the sharp content underneath would show through it.
+                                drawRect(G.Ground)
                                 drawLayer(behind)
                             },
                     )

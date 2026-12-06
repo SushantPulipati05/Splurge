@@ -128,6 +128,9 @@ class ExpenseEditorViewModel(
 
     /** Who has had their percentage typed in, oldest first. Those are left alone when others give way. */
     private val percentEdits = mutableListOf<Long>()
+
+    /** Same for exact amounts. */
+    private val exactEdits = mutableListOf<Long>()
     var saving by mutableStateOf(false)
         private set
 
@@ -222,6 +225,7 @@ class ExpenseEditorViewModel(
         exact.clear()
         percent.clear()
         percentEdits.clear()
+        exactEdits.clear()
         val eq = splitEqually(total, people.map { it.orNullIfYou() })
         people.forEach { p -> exact[p] = Money.toInput(eq[p.orNullIfYou()] ?: 0L) }
         val eqPct = splitEqually(10_000L, people.map { it.orNullIfYou() })
@@ -267,6 +271,55 @@ class ExpenseEditorViewModel(
         var leftover = amount - out.values.sum()
         // Hand out the rounding leftovers one hundredth at a time, biggest share first.
         for (p in who.sortedByDescending { current[it] }) {
+            if (leftover == 0L) break
+            out[p] = out.getValue(p) + 1
+            leftover--
+        }
+        return out
+    }
+
+    /**
+     * Sets one person's exact amount and moves the others so the shares still add up to the total.
+     * Works like [setPercent]: people you haven't typed an amount for give way, sharing the change
+     * equally. ₹300 each for 3 → type ₹400 → the other two become ₹250 each.
+     * If that's not enough room, everyone else shrinks in proportion.
+     */
+    fun setExact(id: Long, text: String) {
+        val amount = total
+        val typed = Money.parse(text) ?: 0L
+        if (amount <= 0L) { exact[id] = text; return } // no amount yet: nothing to balance against
+        val value = typed.coerceIn(0L, amount)
+        exact[id] = if (typed > amount) Money.toInput(amount) else text
+        exactEdits.remove(id)
+        exactEdits.add(id)
+
+        val others = people.filter { it != id }
+        if (others.isEmpty()) return
+        val room = amount - value
+
+        var flexible = others.filter { it !in exactEdits }
+        if (flexible.isEmpty()) flexible = listOfNotNull(exactEdits.firstOrNull { it != id })
+        val fixedTotal = (others - flexible.toSet()).sumOf { Money.parse(exact[it] ?: "") ?: 0L }
+        val available = room - fixedTotal
+        val result: Map<Long, Long> = if (available >= 0) {
+            // The people giving way share what's left equally.
+            splitEqually(available, flexible.map { it.orNullIfYou() }).mapKeys { it.key ?: YOU }
+        } else {
+            // Not enough room even with them at zero: everyone else shrinks together, in proportion.
+            spreadBy(room, others) { Money.parse(exact[it] ?: "") ?: 0L }
+        }
+        result.forEach { (p, v) -> exact[p] = Money.toInput(v) }
+    }
+
+    /** Shares [amount] between [who] in proportion to [current] (equally if they're all at zero). */
+    private fun spreadBy(amount: Long, who: List<Long>, current: (Long) -> Long): Map<Long, Long> {
+        if (who.isEmpty()) return emptyMap()
+        val cur = who.associateWith { current(it).coerceAtLeast(0L) }
+        val sum = cur.values.sum()
+        if (sum == 0L) return splitEqually(amount, who.map { it.orNullIfYou() }).mapKeys { it.key ?: YOU }
+        val out = cur.mapValues { (_, v) -> amount * v / sum }.toMutableMap()
+        var leftover = amount - out.values.sum()
+        for (p in who.sortedByDescending { cur[it] }) {
             if (leftover == 0L) break
             out[p] = out.getValue(p) + 1
             leftover--
@@ -539,7 +592,7 @@ private fun ParticipantRow(ed: ExpenseEditorViewModel, s: Snapshot, id: Long, na
     ) {
         when (ed.mode) {
             SplitMode.EQUAL -> AnimatedMoney(share, T.Row, G.Text)
-            SplitMode.EXACT -> SmallAmountField(ed.exact[id] ?: "", { ed.exact[id] = it })
+            SplitMode.EXACT -> SmallAmountField(ed.exact[id] ?: "", { ed.setExact(id, it) })
             SplitMode.PERCENT -> Column(horizontalAlignment = Alignment.End) {
                 SmallAmountField(ed.percent[id] ?: "", { ed.setPercent(id, it) }, prefix = "", suffix = "%")
                 Text(Money.format(share), style = T.Caption, color = G.TextTertiary)

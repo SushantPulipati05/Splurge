@@ -116,6 +116,8 @@ dependencies {
 
     // App lock: the phone's own fingerprint / screen-lock prompt
     implementation(libs.androidx.biometric)
+    // Suggestions: a daily background check
+    implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.appcompat)
 
     // Home-screen widgets

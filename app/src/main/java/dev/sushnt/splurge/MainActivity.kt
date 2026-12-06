@@ -28,12 +28,17 @@ import dev.sushnt.splurge.ui.AuthViewModel
 import dev.sushnt.splurge.ui.SplurgeNavHost
 import dev.sushnt.splurge.ui.MainViewModel
 import dev.sushnt.splurge.ui.OpenRequest
+import dev.sushnt.splurge.suggest.Suggestions
+import dev.sushnt.splurge.suggest.Suggestion
 import dev.sushnt.splurge.ui.theme.SplurgeTheme
 
 class MainActivity : FragmentActivity() {
 
     // App lock: locked on a fresh open, and again after more than AppLock.GRACE_MS away.
-    private var locked by mutableStateOf(false)
+    // Kept in the view model so screens can tell the lock is up (e.g. to wait before asking for permissions).
+    private var locked: Boolean
+        get() = !vm.unlocked
+        set(value) { vm.unlocked = !value }
     private var lockMessage by mutableStateOf<String?>(null)
     private var promptOpen = false
     private var leftAt = 0L
@@ -101,7 +106,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(KEY_UNLOCKED, !locked)
+        // Only carry "unlocked" across a rotation. Android also saves this state when it closes
+        // the app in the background to free memory, and restoring "unlocked" then would skip the lock.
+        outState.putBoolean(KEY_UNLOCKED, !locked && isChangingConfigurations)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -126,8 +133,14 @@ class MainActivity : FragmentActivity() {
             }
             intent.data = null
         }
+        // "Turn on" on a suggestion notification: show it on Home and start turning it on.
+        Suggestion.from(intent.getStringExtra(Notifier.EXTRA_SUGGEST))?.let { item ->
+            Suggestions.showNow(container.prefs, item)
+            vm.pendingSuggestion = item.id
+        }
         intent.removeExtra(Notifier.EXTRA_TXN)
         intent.removeExtra(Notifier.EXTRA_PENDING)
+        intent.removeExtra(Notifier.EXTRA_SUGGEST)
     }
 
     /** Every time Splurge comes to the front, pick up any bank SMS it missed while it couldn't run. */

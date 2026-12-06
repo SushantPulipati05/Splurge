@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Lock
@@ -142,6 +143,7 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
     var budgetNotif by remember { mutableStateOf(prefs.notifyBudget) }
     var hide by remember { mutableStateOf(prefs.hideAmounts) }
     var lockOn by remember { mutableStateOf(prefs.appLock) }
+    var suggestOn by remember { mutableStateOf(prefs.suggestionsOn) }
     val backup = vm.container.backup
     val backupStatus by backup.status.collectAsStateWithLifecycle()
     // Turning the lock on or off needs your fingerprint, so nobody else can switch it off.
@@ -237,6 +239,9 @@ fun ProfileTab(vm: MainViewModel, s: Snapshot, onBudget: () -> Unit, onAccounts:
                 }
                 SettingRow(Icons.Outlined.WarningAmber, "Budget alerts") {
                     GSwitch(budgetNotif) { budgetNotif = it; prefs.notifyBudget = it }
+                }
+                SettingRow(Icons.Outlined.AutoAwesome, "Suggestions", sub = "Tips for features you haven't turned on") {
+                    GSwitch(suggestOn) { suggestOn = it; prefs.suggestionsOn = it }
                 }
             }
         }

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import dev.sushnt.splurge.sync.CloudBackup
+import dev.sushnt.splurge.suggest.Suggestions
 import kotlinx.coroutines.FlowPreview
 import dev.sushnt.splurge.widget.SplurgeWidgets
 import android.app.Application
@@ -28,6 +29,8 @@ class SplurgeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Now and then, suggest optional features that are off (once every few days at most).
+        Suggestions.schedule(this)
         container = AppContainer(this)
         container.notifier.createChannels()
         // Keep the home-screen widgets in step with the data, a moment after each change.
@@ -109,6 +112,21 @@ class Prefs(context: Context) {
     var hideAmounts: Boolean
         get() = sp.getBoolean("hide_amounts", false)
         set(value) = sp.edit().putBoolean("hide_amounts", value).apply()
+
+    // ---- Suggestions (optional features)
+    /** Suggest optional features (SMS reading, UPI notifications, app lock…) now and then. */
+    var suggestionsOn: Boolean
+        get() = sp.getBoolean("suggestions_on", true)
+        set(value) = sp.edit().putBoolean("suggestions_on", value).apply()
+
+    /** When the last suggestion notification went out. */
+    var lastSuggestionAt: Long
+        get() = sp.getLong("last_suggestion_at", 0L)
+        set(value) = sp.edit().putLong("last_suggestion_at", value).apply()
+
+    /** A suggestion stays quiet until this time ("Later" or "No thanks"). */
+    fun suggestUntil(id: String): Long = sp.getLong("suggest_until_$id", 0L)
+    fun setSuggestUntil(id: String, at: Long) = sp.edit().putLong("suggest_until_$id", at).apply()
 
     // ---- Cloud backup
     /** The account this phone's data belongs to. Uploads only happen while it matches the signed-in account. */

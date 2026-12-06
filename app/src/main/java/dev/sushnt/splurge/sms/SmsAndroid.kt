@@ -1,6 +1,8 @@
 package dev.sushnt.splurge.sms
 
 import android.Manifest
+import dev.sushnt.splurge.suggest.SuggestionActionReceiver
+import dev.sushnt.splurge.suggest.Suggestion
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -113,6 +115,7 @@ class Notifier(private val context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_TXN, "New transactions", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CH_SUGGEST, "Suggestions", NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun canPost(): Boolean =
@@ -145,6 +148,45 @@ class Notifier(private val context: Context) {
                 .setContentText("Tap to check the category or split it")
                 .setAutoCancel(true)
                 .setContentIntent(open(EXTRA_TXN, t.id, (t.id % 100000).toInt())),
+        )
+    }
+
+    /** A gentle nudge about an optional feature, with "Turn on" and "No thanks". */
+    fun suggestion(item: Suggestion) {
+        val (title, body) = when (item) {
+            Suggestion.Sms -> "Let Splurge log payments for you" to
+                "Turn on bank SMS reading and new payments show up by themselves. Rather add them yourself? That works too."
+            Suggestion.UpiNotifications -> "Catch payments that get no SMS" to
+                "Small UPI payments often skip the bank SMS. Let Splurge read your UPI app's notifications to catch them."
+            Suggestion.Background -> "Get payments the moment they happen" to
+                "Let Splurge run in the background so bank SMS are picked up straight away."
+            Suggestion.AppLock -> "Lock Splurge with your fingerprint" to
+                "Keep your spending private, one touch to open."
+        }
+        val turnOn = PendingIntent.getActivity(
+            context, 4100 + item.ordinal,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_SUGGEST, item.id)
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val noThanks = PendingIntent.getBroadcast(
+            context, 4200 + item.ordinal,
+            Intent(context, SuggestionActionReceiver::class.java).putExtra(SuggestionActionReceiver.EXTRA_ID, item.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        post(
+            SuggestionActionReceiver.NOTIFICATION_ID,
+            NotificationCompat.Builder(context, CH_SUGGEST)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(turnOn)
+                .addAction(0, "Turn on", turnOn)
+                .addAction(0, "No thanks", noThanks),
         )
     }
 
@@ -193,5 +235,7 @@ class Notifier(private val context: Context) {
         const val CH_BUDGET = "budget"
         const val EXTRA_TXN = "open_transaction"
         const val EXTRA_PENDING = "open_pending_sms"
+        const val CH_SUGGEST = "suggestions"
+        const val EXTRA_SUGGEST = "open_suggestion"
     }
 }

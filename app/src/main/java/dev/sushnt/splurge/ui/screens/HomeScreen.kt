@@ -187,6 +187,7 @@ fun HomeScreen(vm: MainViewModel, nav: NavHostController) {
             ) { t ->
                 when (t) {
                     0 -> OverviewTab(
+                        vm = vm,
                         s = s,
                         onAdd = { nav.navigate(AddExpenseRoute) },
                         onBudget = { nav.navigate(BudgetRoute) },
@@ -402,6 +403,7 @@ private fun groupByDay(s: Snapshot, txns: List<TransactionEntity>): List<DayGrou
 
 @Composable
 private fun OverviewTab(
+    vm: MainViewModel,
     s: Snapshot,
     onAdd: () -> Unit,
     onBudget: () -> Unit,
@@ -413,14 +415,6 @@ private fun OverviewTab(
 ) {
     val seen = remember { mutableSetOf<Any>() }
     val context = LocalContext.current
-    // Checked again every time you come back to the app, e.g. from the settings screen.
-    var notifAccess by remember { mutableStateOf(UpiNotificationListener.isEnabled(context)) }
-    var bgAllowed by remember { mutableStateOf(BackgroundAccess.isAllowed(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        notifAccess = UpiNotificationListener.isEnabled(context)
-        bgAllowed = BackgroundAccess.isAllowed(context)
-    }
-    val showBgBanner = !bgAllowed && context.container.prefs.smsEnabled
     val budget = s.budget?.monthlyPaise ?: 0L
     val spent = s.spentThisPeriod
     val over = budget in 1 until spent
@@ -520,31 +514,12 @@ private fun OverviewTab(
                 }
             }
         }
-        if (!notifAccess) {
-            item(key = "notif") {
-                Box(Modifier.padding(bottom = 12.dp).animateItem().appear(3, "notif", seen)) {
-                    Banner(
-                        text = "Catch payments that get no SMS",
-                        sub = "Let Splurge read payment notifications from your UPI app",
-                        action = "Allow",
-                        onClick = { UpiNotificationListener.openSettings(context) },
-                    )
-                }
-            }
+        if (review.isNotEmpty() || s.pending.isNotEmpty()) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
+        // Optional features that are off (SMS reading, UPI notifications, app lock…), as gentle suggestions.
+        // Replaces the old "allow this" banners: shows nothing when there's nothing to suggest.
+        item(key = "suggestions") {
+            SuggestionsCard(vm, Modifier.padding(bottom = 28.dp).animateItem().appear(3, "suggestions", seen))
         }
-        if (showBgBanner) {
-            item(key = "background") {
-                Box(Modifier.padding(bottom = 12.dp).animateItem().appear(3, "background", seen)) {
-                    Banner(
-                        text = "Splurge can miss bank SMS",
-                        sub = "Your phone stops it running in the background. Allow it so payments show up straight away.",
-                        action = "Allow",
-                        onClick = { BackgroundAccess.request(context) },
-                    )
-                }
-            }
-        }
-        if (review.isNotEmpty() || s.pending.isNotEmpty() || !notifAccess || showBgBanner) item(key = "gap") { Spacer(Modifier.height(16.dp)) }
         item(key = "cards") {
             Row(Modifier.padding(bottom = 28.dp).fillMaxWidth().tourTarget("balances").appear(4, "cards", seen), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BalanceCard("Owed to you", s.owedToYou, true, "${s.owedCount} ${if (s.owedCount == 1) "person" else "people"}", Icons.Outlined.ArrowDownward, Modifier.weight(1f)) { onIous(0) }

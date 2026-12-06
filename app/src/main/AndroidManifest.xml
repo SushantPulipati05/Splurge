@@ -121,6 +121,11 @@
             </intent-filter>
         </service>
 
+        <!-- "No thanks" on a suggestion notification -->
+        <receiver
+            android:name=".suggest.SuggestionActionReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".sms.SmsReceiver"
             android:exported="true"
